@@ -168,23 +168,23 @@ public class CSVWriter implements Closeable {
                 continue;
             }
 
-            final boolean hasSpecialCharacters =  nextElement.indexOf(quotechar) != -1 
-                                               || nextElement.indexOf(escapechar) != -1 
-                                               || nextElement.indexOf(separator) != -1 
-                                               || nextElement.contains(lineEnd)  
-                                               || nextElement.contains("\r");
+            final boolean hasQuoteOrEscape = nextElement.indexOf(quotechar) >= 0
+                    || (escapechar != quotechar && nextElement.indexOf(escapechar) >= 0);
+            final boolean quoteField = quotechar != NO_QUOTE_CHARACTER
+                    && (quoteall || hasQuoteOrEscape || nextElement.indexOf(separator) >= 0
+                        || nextElement.contains(lineEnd) || nextElement.contains("\r"));
 
-            if ((quoteall || hasSpecialCharacters) && (quotechar != NO_QUOTE_CHARACTER)) {
-            	writer.append(quotechar);
+            if (quoteField) {
+                writer.append(quotechar);
             }
 
-            if(!hasSpecialCharacters) {
+            if (!hasQuoteOrEscape || escapechar == NO_ESCAPE_CHARACTER) {
                 writer.append(nextElement);
             } else {
                 final int length = nextElement.length(); //Kupolov: use local variable in a loop
                 for (int j = 0; j < length; j++) {
                     char nextChar = nextElement.charAt(j);
-                    if (escapechar != NO_ESCAPE_CHARACTER && (nextChar == quotechar || nextChar == escapechar)) {
+                    if (nextChar == quotechar || nextChar == escapechar) {
                         writer.append(escapechar).append(nextChar);
                     } else {
                         writer.append(nextChar);
@@ -192,8 +192,8 @@ public class CSVWriter implements Closeable {
                 }
             }
 
-            if ((quoteall || hasSpecialCharacters) && (quotechar != NO_QUOTE_CHARACTER)) {
-            	writer.append(quotechar);
+            if (quoteField) {
+                writer.append(quotechar);
             }
         }
 

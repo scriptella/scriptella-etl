@@ -149,9 +149,7 @@ public class CSVReader implements Closeable {
      *             if bad things happen during the read
      */
     public String[] readNext() throws IOException {
-
-        String nextLine = getNextLine();
-        return hasNext ? parseLine(nextLine) : null;
+        return parseLine(getNextLine());
     }
 
     /**
@@ -187,6 +185,10 @@ public class CSVReader implements Closeable {
 
         if (nextLine == null) {
             return null;
+        }
+
+        if (nextLine.indexOf(quotechar) < 0) {
+            return parseUnquotedLine(nextLine);
         }
 
         List<String> tokensOnThisLine = new ArrayList<String>();
@@ -236,6 +238,24 @@ public class CSVReader implements Closeable {
         tokensOnThisLine.add(sb.toString());
         return tokensOnThisLine.toArray(new String[tokensOnThisLine.size()]);
 
+    }
+
+    private String[] parseUnquotedLine(String line) {
+        // Plain fields can be taken directly from the line without an unescaping buffer.
+        int end = line.indexOf(separator);
+        if (end < 0) {
+            return new String[] {line};
+        }
+
+        List<String> fields = new ArrayList<String>();
+        int start = 0;
+        do {
+            fields.add(line.substring(start, end));
+            start = end + 1;
+            end = line.indexOf(separator, start);
+        } while (end >= 0);
+        fields.add(line.substring(start));
+        return fields.toArray(new String[fields.size()]);
     }
 
     /**
