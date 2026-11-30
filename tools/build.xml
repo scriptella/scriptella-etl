@@ -3,6 +3,7 @@
         <pathelement location="${basedir}/../core/build/tmp/classes"/>
         <!-- Ant task sources compile against the running Ant (ant.home). -->
         <pathelement location="${ant.home}/lib/ant.jar"/>
+        <pathelement location="${basedir}/../lib/jackson-core.jar"/>
     </path>
     <path id="test.classpath">
         <path refid="classpath"/>
