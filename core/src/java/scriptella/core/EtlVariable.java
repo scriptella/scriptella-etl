@@ -95,6 +95,30 @@ public class EtlVariable implements ParametersCallback {
     public EtlVariable() {
     }
 
+    /**
+     * Requests successful termination of the current ETL after the calling script finishes.
+     * Remaining ETL elements are skipped, including nested elements on subsequent query rows.
+     * If called from an element's condition, the condition finishes and the body is skipped.
+     * Query providers may still consume rows. Pending work follows normal commit and cleanup.
+     */
+    public void exit() {
+        exit(null);
+    }
+
+    /**
+     * Requests graceful termination with an optional informational message.
+     * The first request supplies the message for this execution.
+     *
+     * @param message message to log when the exit is accepted, or null
+     * @see #exit()
+     */
+    public void exit(String message) {
+        if (globalContext == null) {
+            throw new IllegalStateException("ETL exit requires an execution context");
+        }
+        globalContext.requestExit(message);
+    }
+
     public DateUtils getDate() {
         return date;
     }

@@ -1,0 +1,32 @@
+<!DOCTYPE etl SYSTEM "http://scriptella.org/dtd/etl.dtd">
+<etl>
+    <connection id="db" driver="h2" url="jdbc:h2:mem:graceful_exit" user="sa">
+        statement.batchSize=50
+    </connection>
+    <connection id="jexl" driver="jexl"/>
+
+    <query connection-id="db">
+        SELECT X AS OUTER_ID FROM SYSTEM_RANGE(1, 2);
+        <query>
+            SELECT X AS N FROM SYSTEM_RANGE(1, 4) ORDER BY N;
+            <script>
+                INSERT INTO EFFECTS VALUES (?N);
+            </script>
+            <script connection-id="jexl" if="N == 3">
+                etl.exit('Enough rows');
+                statement = etl.getConnection('db').nativeConnection.createStatement();
+                statement.executeUpdate('INSERT INTO EFFECTS VALUES (99)');
+                statement.close();
+            </script>
+            <script>
+                INSERT INTO EFFECTS VALUES (10 + ?N);
+            </script>
+        </query>
+        <script>
+            INSERT INTO EFFECTS VALUES (200);
+        </script>
+    </query>
+    <script connection-id="db">
+        INSERT INTO EFFECTS VALUES (300);
+    </script>
+</etl>

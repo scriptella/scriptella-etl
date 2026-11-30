@@ -43,6 +43,8 @@ public class EtlContext implements ParametersCallback, DriverContext {
     private URL baseURL;
     private ExecutionStatisticsBuilder statisticsBuilder;
     private Map<String, Object> globalVariables;
+    private boolean exitRequested;
+    private String exitMessage;
     Session session; //Connections related stuff is here
 
     public EtlContext() {
@@ -89,6 +91,22 @@ public class EtlContext implements ParametersCallback, DriverContext {
 
     public Map<String, Object> getGlobalVariables() {
         return globalVariables;
+    }
+
+    /** Records the first graceful exit request for this execution. */
+    public void requestExit(String message) {
+        if (!exitRequested) {
+            exitMessage = message;
+            exitRequested = true;
+        }
+    }
+
+    public boolean isExitRequested() {
+        return exitRequested;
+    }
+
+    public String getExitMessage() {
+        return exitMessage;
     }
 
     public ExecutionStatisticsBuilder getStatisticsBuilder() {

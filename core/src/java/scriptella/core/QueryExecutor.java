@@ -18,6 +18,7 @@ package scriptella.core;
 import scriptella.configuration.QueryEl;
 import scriptella.configuration.ScriptEl;
 import scriptella.configuration.ScriptingElement;
+import scriptella.execution.EtlContext;
 import scriptella.spi.Connection;
 import scriptella.spi.ParametersCallback;
 import scriptella.spi.QueryCallback;
@@ -106,7 +107,11 @@ public final class QueryExecutor extends ContentExecutor<QueryEl> {
         public void processRow(final ParametersCallback parameters) {
             EtlCancelledException.checkEtlCancelled();
             rownum++;
-            getGlobalContext().getStatisticsBuilder().queryRowEmitted(queryStatistics);
+            final EtlContext etlContext = getGlobalContext();
+            etlContext.getStatisticsBuilder().queryRowEmitted(queryStatistics);
+            if (etlContext.isExitRequested()) {
+                return;
+            }
             params = parameters;
             cachedParams.clear();
             if (debug) {
@@ -115,6 +120,9 @@ public final class QueryExecutor extends ContentExecutor<QueryEl> {
 
             for (ExecutableElement exec : nestedElements) {
                 exec.execute(this);
+                if (etlContext.isExitRequested()) {
+                    break;
+                }
             }
 
         }

@@ -72,6 +72,9 @@ public final class IfInterceptor extends ElementInterceptor {
                             ": " + e.getMessage(), e);
         }
 
+        if (ctx.getGlobalContext().isExitRequested()) {
+            return;
+        }
         if (ok) { //if expr evaluated to true
             executeNext(ctx);
         } else {

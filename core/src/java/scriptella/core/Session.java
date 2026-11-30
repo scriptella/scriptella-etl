@@ -30,6 +30,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Logger;
 
 
 /**
@@ -40,6 +41,7 @@ import java.util.Map;
  * @version 1.0
  */
 public class Session {
+    private static final Logger LOG = Logger.getLogger(Session.class.getName());
     Map<String, ConnectionManager> managedConnections = new HashMap<String, ConnectionManager>();
     private List<ExecutableElement> executors;
     private List<Location> locations;
@@ -165,6 +167,14 @@ public class Session {
                 retireConnections(i);
             }
             progress.step(1, locations.get(i).toString()+" executed");
+            if (ctx.isExitRequested()) {
+                EtlCancelledException.checkEtlCancelled();
+                String message = ctx.getExitMessage();
+                if (message != null) {
+                    LOG.info(message);
+                }
+                return;
+            }
         }
     }
 
