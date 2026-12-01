@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.8.0] (unreleased)
+
+### Added
+
+* Generate editable PostgreSQL or MariaDB schema SQL from live JDBC metadata
+  with `create-schema` (#79). The command connects only to the source and
+  reports mappings and omissions that need review. Common schemas can be
+  applied as generated after review. Offline JSON input is deferred.
+  See the [schema generation guide](docs/cli-usage.md#generate-target-schema-sql).
+* Export portable schema JSON with `inspect` and generate simple or resumable
+  ETL artifacts with `create-migration` (#79).
+
+### Upgrade notes
+
+* Use `create-migration` to replace DataMigrator generation in the CLI and Ant.
+  Existing generated ETLs continue to run.
+
 ## [1.7.0]
 
 Scriptella 1.7.0 reduces repeated SQL parsing overhead in data imports and adds

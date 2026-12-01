@@ -60,6 +60,54 @@ Compatibility note: single-dash long forms (`-help`, `-version`, `-debug`,
 `-quiet`, `-template`, `-nostat`, `-nojmx`) remain accepted for backward
 compatibility. Prefer the canonical double-dash options above in new scripts.
 
+### Generate target schema SQL
+
+**Upcoming in 1.8.0.** `create-schema` reads live JDBC metadata and writes
+editable SQL for PostgreSQL or MariaDB. Place the source JDBC driver JAR in
+the distribution's `lib/` directory. Generation needs only the source
+connection. Apply the SQL separately with a client connected to the target
+database and schema. Offline JSON input is outside the 1.8.0 scope.
+
+```sh
+scriptella.sh create-schema \
+  --source jdbc:postgresql://localhost/old --source-user app \
+  --source-password-env SOURCE_PASSWORD --source-schema public \
+  --include customers --include orders --dialect mariadb --output schema.sql
+```
+
+For a same-dialect PostgreSQL script, omit `--dialect`:
+
+```sh
+scriptella.sh create-schema \
+  --source jdbc:postgresql://localhost/old --source-user app \
+  --source-password-env SOURCE_PASSWORD --output postgresql-schema.sql
+```
+
+| Option | Behavior |
+| --- | --- |
+| `--source JDBC_URL` | Required live source JDBC URL. |
+| `--output FILE` | Required new SQL file path. Existing files are preserved. |
+| `--dialect postgresql\|mariadb` | Defaults to the source dialect if supported. Otherwise specify the target dialect explicitly. |
+| `--source-user USER`, `--source-password-env NAME` | JDBC username and name of an exported password variable. |
+| `--source-catalog NAME`, `--source-schema NAME` | Override the JDBC connection's current catalog or schema. |
+| `--include NAME`, `--exclude NAME` | Repeat for literal, case-sensitive table names. Without includes, all tables in scope are eligible. Exclusions take precedence. Use `--include=NAME` or `--exclude=NAME` for names starting with a hyphen. |
+| `--help`, `-h` | Display command help when used alone. |
+
+Common schemas with supported column types, dimensions, nullability and
+primary and foreign keys can often be applied as generated. For complex or
+uncertain mappings, review the diagnostics in stderr and the SQL header.
+They identify issues such as an unmatched include, an excluded FK parent,
+a lossy type conversion or a default or generated expression that requires
+manual handling. Review indexes, other constraints and database-specific
+objects separately. Table names are quoted and unqualified. Distinct source
+tables that would share a target name cause generation to fail.
+
+| Exit status | Meaning |
+| ---: | --- |
+| `0` | SQL was written or help was displayed. The SQL can include review diagnostics. |
+| `1` | Inspection, rendering or writing failed. Examples include no selected tables, colliding names and an existing output file. |
+| `3` | Invalid arguments, such as a missing required option or unsupported explicit dialect. |
+
 ### Generate database migration ETLs
 
 Use live source and target schemas to generate an editable migration ETL:
@@ -106,6 +154,9 @@ previously generated ETL files and their connection properties with Scriptella 1
 | `1` | At least one ETL execution, the direct SQL execution, or `--check` failed, or template generation failed. |
 | `2` | An ETL input file could not be resolved, or the `execute-sql` file is missing. No ETL files are executed if resolution of any command-line file fails. |
 | `3` | An unrecognized launcher option or invalid progress interval was supplied, or `execute-sql` arguments are missing or invalid. |
+
+See [schema generation](#generate-target-schema-sql) for
+`create-schema` exit status details.
 
 When several ETL files resolve successfully, the launcher processes them in
 argument order. A runtime or checking failure does not stop later files; the

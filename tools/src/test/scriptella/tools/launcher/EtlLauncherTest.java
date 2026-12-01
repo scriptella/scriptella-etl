@@ -106,6 +106,31 @@ public class EtlLauncherTest extends DBTestCase {
         assertTrue(launcher.errText().contains("Missing value for --output"));
     }
 
+    public void testCreateSchemaValidatesDialectAndUnqualifiedNames() throws Exception {
+        String url = "jdbc:h2:mem:launcher_schema";
+        var directory = Files.createTempDirectory("scriptella-create-schema");
+        var output = directory.resolve("schema.sql");
+        try (var connection = DriverManager.getConnection(url, "sa", "");
+             var statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE \"--order_%\" (id INTEGER PRIMARY KEY)");
+            var launcher = new CapturingLauncher();
+            String[] arguments = {"create-schema", "--source", url, "--source-user", "sa", "--include=--order_%",
+                    "--output", output.toString()};
+            assertEquals(EtlLauncher.ErrorCode.FAILED, launcher.launch(arguments));
+            assertTrue(launcher.errText().contains("Use --dialect postgresql or --dialect mariadb"));
+            assertFalse(Files.exists(output));
+            assertEquals(EtlLauncher.ErrorCode.UNRECOGNIZED_OPTION, launcher.launch(new String[]{
+                    "create-schema", "--source", url, "--source-user", "sa", "--dialect", "mysql", "--output", output.toString()}));
+            assertEquals(EtlLauncher.ErrorCode.OK, launcher.launch(new String[]{
+                    "create-schema", "--source", url, "--source-user", "sa", "--include=--order_%", "--dialect", "postgresql",
+                    "--output", output.toString()}));
+            assertTrue(Files.readString(output).contains("CREATE TABLE \"--order_%\" ("));
+        } finally {
+            Files.deleteIfExists(output);
+            Files.deleteIfExists(directory);
+        }
+    }
+
     public void testCreateMigrationSelectsAndExecutesLiveMappings() throws Exception {
         String sourceUrl = "jdbc:h2:mem:launcher_migration_source";
         String targetUrl = "jdbc:h2:mem:launcher_migration_target";
