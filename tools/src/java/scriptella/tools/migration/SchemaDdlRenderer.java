@@ -15,49 +15,46 @@
  */
 package scriptella.tools.migration;
 
-import java.nio.charset.StandardCharsets;
 import java.sql.DatabaseMetaData;
-import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.regex.Pattern;
 
 import static scriptella.tools.migration.PortableSchema.*;
 
 /** Renders reviewable table DDL using only the facts available in a portable schema. */
 public final class SchemaDdlRenderer {
-    private static final Pattern SIZED_KEY_TYPE = Pattern.compile("(?:VAR)?(CHAR|BINARY)\\(([0-9]+)\\)");
-
     private final Dialect source;
-    private final Dialect target;
-    private final boolean postgres;
+    private final DdlDialect target;
     private final Set<String> notes = new TreeSet<>();
     private final Map<TableName, Map<String, String>> rendered = new HashMap<>();
 
-    private SchemaDdlRenderer(Dialect source, Dialect target) {
+    private SchemaDdlRenderer(Dialect source, DdlDialect target) {
         this.source = source;
         this.target = target;
-        postgres = target == Dialect.POSTGRESQL;
     }
 
     public record Ddl(String sql, List<String> diagnostics) {
     }
 
     public static Ddl render(PortableSchema schema, Dialect target) {
-        if (target != Dialect.POSTGRESQL && target != Dialect.MARIADB) {
+        if (target == null) {
             throw new IllegalArgumentException("Use --dialect postgresql or --dialect mariadb for this source.");
         }
+        DdlDialect renderer = switch (target) {
+            case POSTGRESQL -> new PostgreSqlDdlDialect();
+            case MARIADB -> new MariaDbDdlDialect();
+            default -> throw new IllegalArgumentException("Use --dialect postgresql or --dialect mariadb for this source.");
+        };
         if (schema.tables().isEmpty()) {
             throw new IllegalArgumentException("No tables selected.");
         }
-        return new SchemaDdlRenderer(schema.dialect(), target).render(schema);
+        return new SchemaDdlRenderer(schema.dialect(), renderer).render(schema);
     }
 
     private Ddl render(PortableSchema schema) {
@@ -67,8 +64,7 @@ public final class SchemaDdlRenderer {
         Map<TableName, Table> selected = new HashMap<>();
         for (Table table : tables) {
             String name = table.name().name();
-            // MariaDB table name case sensitivity depends on target server configuration.
-            TableName previous = names.putIfAbsent(postgres ? name : name.toLowerCase(Locale.ROOT), table.name());
+            TableName previous = names.putIfAbsent(target.collisionKey(name), table.name());
             if (previous != null) {
                 throw new IllegalArgumentException("Colliding target table names for " + previous + " and " + table.name());
             }
@@ -86,7 +82,7 @@ public final class SchemaDdlRenderer {
         }
 
         StringBuilder sql = new StringBuilder("-- Scriptella schema DDL for ")
-                .append(postgres ? "PostgreSQL" : "MariaDB")
+                .append(target.displayName())
                 .append("\n-- Review before applying in the intended target database and schema.\n")
                 .append("-- Review indexes, unique and check constraints, collation and other database objects separately.\n");
         for (String note : notes) {
@@ -104,25 +100,23 @@ public final class SchemaDdlRenderer {
                 Comparator.nullsLast(Comparator.naturalOrder())).thenComparing(Column::name)).toList();
         for (Column column : columns) {
             String label = table.name() + " column " + column.name();
-            String type = type(column.type(), label);
+            String type = target.type(source, column.type(), label, notes::add);
             if (type == null) {
                 notes.add(label + " omitted (unsupported type " + column.type().nativeName() + "). Define it manually.");
                 continue;
             }
             String name = column.name();
-            if (!names.add(postgres ? name : name.toLowerCase(Locale.ROOT))) {
+            if (!names.add(target.collisionKey(name))) {
                 throw new IllegalArgumentException("Colliding target column names in " + label);
             }
             types.put(name, type);
-            StringBuilder ddl = new StringBuilder(quote(name)).append(' ').append(type);
+            StringBuilder ddl = new StringBuilder(target.quote(name)).append(' ').append(type);
             if (Boolean.TRUE.equals(column.generated()) && !Boolean.TRUE.equals(column.autoIncrement())) {
                 notes.add(label + " emitted as an ordinary column. Review the missing generation expression.");
             } else if (Boolean.TRUE.equals(column.autoIncrement())) {
-                if (target == Dialect.MARIADB && source == target && column.type().family() == Family.INTEGER
-                        && table.primaryKey() != null && !table.primaryKey().columns().isEmpty()
-                        && name.equals(table.primaryKey().columns().get(0))) {
-                    ddl.append(" AUTO_INCREMENT");
-                    notes.add(label + " uses a fresh AUTO_INCREMENT counter. Review the next value after loading data.");
+                String identity = target.identity(source, table, column, label, notes::add);
+                if (identity != null) {
+                    ddl.append(identity);
                 } else {
                     notes.add(label + " omitted automatic value generation. Define the intended identity or sequence manually.");
                 }
@@ -147,16 +141,16 @@ public final class SchemaDdlRenderer {
         if (table.primaryKey() != null) {
             var key = table.primaryKey().columns();
             if (key.isEmpty() || new HashSet<>(key).size() != key.size() || !types.keySet().containsAll(key)
-                    || key.stream().anyMatch(column -> !indexable(types.get(column)))) {
+                    || key.stream().anyMatch(column -> !target.indexable(types.get(column)))) {
                 throw new IllegalArgumentException(table.name()
                         + " has a primary key with missing, unsupported or ambiguous columns. Review the source key or exclude the table.");
             }
-            reviewKeySize(table.name() + " primary key", key, types);
+            target.reviewKeySize(table.name() + " primary key", key, types, notes::add);
             definitions.add("PRIMARY KEY (" + identifiers(key) + ")");
         }
-        body.append("CREATE TABLE ").append(quote(table.name().name())).append(" (\n    ")
+        body.append("CREATE TABLE ").append(target.quote(table.name().name())).append(" (\n    ")
                 .append(String.join(",\n    ", definitions)).append("\n)")
-                .append(postgres ? ";\n\n" : " ENGINE=InnoDB;\n\n");
+                .append(target.tableSuffix()).append(";\n\n");
     }
 
     private String portableDefault(Column column, String type) {
@@ -220,17 +214,16 @@ public final class SchemaDdlRenderer {
             notes.add(label + " omitted (unsupported or unknown referential action). Review the source constraint.");
             return;
         }
-        if (!postgres && ("SET NULL".equals(update) || "SET NULL".equals(delete))
-                && hasNonNullableKeyColumn(table, childColumns)) {
-            notes.add(label + " omitted (SET NULL requires nullable child columns in MariaDB). "
-                    + "Review child nullability or choose a different referential action before adding the constraint.");
+        String issue = target.foreignKeyIssue(update, delete, hasNonNullableKeyColumn(table, childColumns));
+        if (issue != null) {
+            notes.add(label + issue);
             return;
         }
         String deferred = "";
         Integer mode = key.deferrability();
         if (Integer.valueOf(DatabaseMetaData.importedKeyInitiallyDeferred).equals(mode)
                 || Integer.valueOf(DatabaseMetaData.importedKeyInitiallyImmediate).equals(mode)) {
-            if (!postgres) {
+            if (!target.supportsDeferrable()) {
                 notes.add(label + " omitted (deferrable constraint). Review whether an immediate constraint is suitable.");
                 return;
             }
@@ -239,10 +232,10 @@ public final class SchemaDdlRenderer {
         } else if (!Integer.valueOf(DatabaseMetaData.importedKeyNotDeferrable).equals(mode)) {
             notes.add(label + " emitted with default timing. Verify its deferrability.");
         }
-        reviewKeySize(label, from, childTypes);
+        target.reviewKeySize(label, from, childTypes, notes::add);
         // Let the target assign constraint names, which have different uniqueness scopes.
-        body.append("ALTER TABLE ").append(quote(table.name().name())).append(" ADD FOREIGN KEY (")
-                .append(identifiers(from)).append(") REFERENCES ").append(quote(parent.name().name()))
+        body.append("ALTER TABLE ").append(target.quote(table.name().name())).append(" ADD FOREIGN KEY (")
+                .append(identifiers(from)).append(") REFERENCES ").append(target.quote(parent.name().name()))
                 .append(" (").append(identifiers(to)).append(") ON UPDATE ").append(update)
                 .append(" ON DELETE ").append(delete).append(deferred).append(";\n");
     }
@@ -259,185 +252,12 @@ public final class SchemaDdlRenderer {
             case DatabaseMetaData.importedKeyRestrict -> "RESTRICT";
             case DatabaseMetaData.importedKeySetNull -> "SET NULL";
             case DatabaseMetaData.importedKeyNoAction -> "NO ACTION";
-            case DatabaseMetaData.importedKeySetDefault -> postgres ? "SET DEFAULT" : null;
+            case DatabaseMetaData.importedKeySetDefault -> target.supportsSetDefault() ? "SET DEFAULT" : null;
             default -> null;
         };
     }
 
-    private String quote(String name) {
-        if (name.isEmpty() || name.codePoints().anyMatch(cp -> Character.isISOControl(cp)
-                || (!postgres && cp > 0xffff) || (cp >= 0xd800 && cp <= 0xdfff))
-                || (postgres ? name.getBytes(StandardCharsets.UTF_8).length > 63 : name.length() > 64)
-                || (!postgres && name.endsWith(" "))) {
-            throw new IllegalArgumentException("Identifier requires manual target rendering: " + name);
-        }
-        String delimiter = postgres ? "\"" : "`";
-        return delimiter + name.replace(delimiter, delimiter + delimiter) + delimiter;
-    }
-
     private String identifiers(List<String> columns) {
-        return String.join(", ", columns.stream().map(this::quote).toList());
-    }
-
-    private void reviewKeySize(String label, List<String> columns, Map<String, String> types) {
-        if (postgres) {
-            return;
-        }
-        long bytes = 0;
-        for (String column : columns) {
-            var match = SIZED_KEY_TYPE.matcher(types.get(column));
-            if (match.matches()) {
-                // Estimate sized columns using up to four bytes per utf8mb4 character.
-                bytes += Long.parseLong(match.group(2)) * ("CHAR".equals(match.group(1)) ? 4 : 1);
-            }
-        }
-        if (bytes > 3072) {
-            notes.add(label + " may exceed MariaDB InnoDB index size limits. "
-                    + "Review indexed column lengths, target character set and InnoDB settings.");
-        }
-    }
-
-    private boolean indexable(String type) {
-        return !type.equals("JSON") && (postgres || !(type.endsWith("TEXT") || type.endsWith("BLOB")));
-    }
-
-    private String type(ColumnType type, String label) {
-        int code = type.jdbcCode() == null ? Types.OTHER : type.jdbcCode();
-        String nativeName = type.nativeName() == null ? "" : type.nativeName().toLowerCase(Locale.ROOT);
-        boolean unsigned = Boolean.TRUE.equals(type.unsigned());
-        return switch (type.family()) {
-            case BOOLEAN -> source == Dialect.MARIADB || source == Dialect.MYSQL
-                    ? (postgres ? review(label, "SMALLINT", "BOOLEAN or TINYINT(1) ambiguity") : "TINYINT(1)")
-                    : "BOOLEAN";
-            case INTEGER -> {
-                String sql = integer(code, nativeName, unsigned);
-                yield postgres && unsigned ? review(label, sql, "unsigned range constraints") : sql;
-            }
-            case DECIMAL -> decimal(type, label, unsigned);
-            case FLOATING_POINT -> {
-                String sql = code == Types.REAL || nativeName.startsWith("float4") || nativeName.startsWith("float ")
-                        || nativeName.equals("float") ? (postgres ? "REAL" : "FLOAT")
-                        : (postgres ? "DOUBLE PRECISION" : "DOUBLE");
-                yield unsigned ? unsigned(sql, label) : sql;
-            }
-            case CHARACTER -> character(type, label, code, nativeName);
-            case BINARY -> binary(type, label, code, nativeName);
-            case DATE -> "DATE";
-            case TIME -> {
-                String sql = temporal(type, label, "TIME", "");
-                yield postgres && source == Dialect.MARIADB
-                        ? review(label, sql, "MariaDB TIME durations outside PostgreSQL's time-of-day range") : sql;
-            }
-            case TIME_WITH_TIME_ZONE -> postgres ? temporal(type, label, "TIME", " WITH TIME ZONE") : null;
-            case TIMESTAMP -> {
-                String sql = temporal(type, label,
-                        postgres || (source == target && nativeName.equals("timestamp")) ? "TIMESTAMP" : "DATETIME", "");
-                yield postgres && source == Dialect.MARIADB && nativeName.equals("timestamp")
-                        ? review(label, sql, "session time-zone conversion lost when mapping MariaDB TIMESTAMP "
-                                + "to PostgreSQL TIMESTAMP WITHOUT TIME ZONE") : sql;
-            }
-            case TIMESTAMP_WITH_TIME_ZONE -> postgres ? temporal(type, label, "TIMESTAMP", " WITH TIME ZONE")
-                    : review(label, temporal(type, label, "DATETIME", ""), "time zone semantics");
-            case JSON -> postgres ? ("jsonb".equals(nativeName) ? "JSONB" : "JSON")
-                    : review(label, "JSON", "JSON representation and operators");
-            case UUID -> "UUID";
-            case UNKNOWN -> null;
-        };
-    }
-
-    private String integer(int code, String nativeName, boolean unsigned) {
-        if (!postgres && nativeName.startsWith("mediumint")) {
-            return unsigned ? "MEDIUMINT UNSIGNED" : "MEDIUMINT";
-        }
-        if (postgres && unsigned) {
-            return switch (code) {
-                case Types.TINYINT -> "SMALLINT";
-                case Types.SMALLINT -> "INTEGER";
-                case Types.BIGINT -> "NUMERIC(20,0)";
-                default -> "BIGINT";
-            };
-        }
-        String sql = switch (code) {
-            case Types.TINYINT -> postgres ? "SMALLINT" : "TINYINT";
-            case Types.SMALLINT -> "SMALLINT";
-            case Types.BIGINT -> "BIGINT";
-            default -> "INTEGER";
-        };
-        return unsigned ? sql + " UNSIGNED" : sql;
-    }
-
-    private String unsigned(String sql, String label) {
-        return postgres ? review(label, sql, "unsigned range") : sql + " UNSIGNED";
-    }
-
-    private String decimal(ColumnType type, String label, boolean unsigned) {
-        Integer precision = type.precision();
-        Integer scale = type.scale();
-        String sql;
-        if (postgres && precision != null && precision > 0 && precision <= 1000
-                && scale != null && scale >= -1000 && scale <= 1000) {
-            sql = "NUMERIC(" + precision + "," + scale + ")";
-        } else if (!postgres && precision != null && precision > 0 && precision <= 65
-                && scale != null && scale >= 0 && scale <= Math.min(38, precision)) {
-            sql = "DECIMAL(" + precision + "," + scale + ")";
-        } else if (postgres && source == target && precision == null) {
-            sql = "NUMERIC";
-        } else {
-            sql = review(label, postgres ? "NUMERIC" : "DECIMAL(38,10)", "unbounded or unsupported numeric dimensions");
-        }
-        return unsigned ? unsigned(sql, label) : sql;
-    }
-
-    private String character(ColumnType type, String label, int code, String nativeName) {
-        if (Set.of("enum", "set").contains(nativeName)) {
-            return review(label, postgres ? "TEXT" : "LONGTEXT", "allowed values");
-        }
-        if (Set.of("tinytext", "text", "mediumtext", "longtext").contains(nativeName)) {
-            if (!postgres && source == target) {
-                return nativeName.toUpperCase(Locale.ROOT);
-            }
-            return nativeName.equals("text") && postgres && source == target ? "TEXT"
-                    : review(label, postgres ? "TEXT" : "LONGTEXT", "text size limits");
-        }
-        Integer length = type.length();
-        boolean fixed = code == Types.CHAR || code == Types.NCHAR;
-        if (length != null && length > 0 && length <= (postgres ? 10485760 : fixed ? 255 : 16383)) {
-            return (fixed ? "CHAR(" : "VARCHAR(") + length + ")";
-        }
-        if (postgres && source == target && code == Types.VARCHAR && length == null) {
-            return "VARCHAR";
-        }
-        return review(label, postgres ? "TEXT" : "LONGTEXT", "character length and padding");
-    }
-
-    private String binary(ColumnType type, String label, int code, String nativeName) {
-        if (postgres) {
-            return source == target && nativeName.equals("bytea") ? "BYTEA"
-                    : review(label, "BYTEA", "binary length and padding");
-        }
-        if (source == target && Set.of("tinyblob", "blob", "mediumblob", "longblob").contains(nativeName)) {
-            return nativeName.toUpperCase(Locale.ROOT);
-        }
-        Integer length = type.length();
-        if (length != null && length > 0 && code == Types.BINARY && length <= 255) {
-            return "BINARY(" + length + ")";
-        }
-        if (length != null && length > 0 && code == Types.VARBINARY && length <= 65532) {
-            return "VARBINARY(" + length + ")";
-        }
-        return review(label, "LONGBLOB", "binary length and padding");
-    }
-
-    private String temporal(ColumnType type, String label, String sql, String suffix) {
-        Integer precision = type.temporalPrecision();
-        if (precision != null && precision >= 0 && precision <= 6) {
-            return sql + "(" + precision + ")" + suffix;
-        }
-        return review(label, sql + suffix, "fractional seconds precision");
-    }
-
-    private String review(String label, String sql, String property) {
-        notes.add(label + " mapped to " + sql + ". Review " + property + ".");
-        return sql;
+        return String.join(", ", columns.stream().map(target::quote).toList());
     }
 }

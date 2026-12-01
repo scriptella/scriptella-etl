@@ -1,0 +1,2 @@
+# The DDL compatibility test compares generated SQL byte for byte.
+tools/src/test/scriptella/tools/migration/m8-*-to-*.sql text eol=lf
