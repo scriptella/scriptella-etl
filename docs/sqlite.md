@@ -1,4 +1,4 @@
-# SQLite support in Scriptella 1.6
+# SQLite support in Scriptella
 
 Use `driver="sqlite"` with Xerial SQLite JDBC `3.53.4.0` (`org.sqlite.JDBC`):
 
@@ -27,6 +27,36 @@ The [canonical SQLite → PostgreSQL sample](https://github.com/scriptella/scrip
 seeds the SQLite file with Scriptella and checks the destination with native psql.
 The verified boundary is PostgreSQL 17.11 with pgJDBC 42.7.13; it does not imply
 verification of other server destinations.
+
+## Value extraction
+
+**Upcoming in 1.8.0.** SQLite BLOB values are read as byte arrays, including
+zero-length arrays for empty blobs. SQL NULL returns Java `null`.
+Default extraction still uses the cached JDBC column type to select temporal
+conversions. For example, a column classified as a timestamp can still apply
+timestamp conversion to later rows with a different storage class. Use
+`raw.values=true` to reliably preserve arbitrary mixed storage classes as
+returned by Xerial JDBC.
+
+Set `raw.values=true` on the source connection to read every query value
+through Xerial JDBC's `ResultSet.getObject()`:
+
+```xml
+<connection id="source" driver="sqlite"
+            url="jdbc:sqlite:/absolute/path/source.db"
+            classpath="lib/sqlite-jdbc-3.53.4.0.jar">
+    raw.values=true
+</connection>
+```
+
+The default is `false`, which keeps Scriptella's existing JDBC temporal
+conversions. With raw extraction, temporal values stored as TEXT, INTEGER or
+REAL arrive as strings or numbers. Use this mode to preserve date-only text,
+empty strings, and numeric date representations. Adapt ETL expressions and
+destination bindings that expect Java date or timestamp objects. The option
+changes query reads. Parameter binding continues to use the existing JDBC rules.
+Raw extraction preserves the values Xerial returns. Precision lost in source
+storage or during destination affinity conversion cannot be recovered.
 
 ## Numeric precision
 
@@ -63,6 +93,8 @@ with direct pgJDBC and psql, and a direct-JDBC decimal control.
 SQLite needs no provisioning container and is not part of the Testcontainers
 matrix. No version matrix or broad SQLite suite is implied.
 
-WAL, concurrent writers/locking, STRICT mode, foreign-key behavior, date/time
-and boolean mappings, binary values, reverse migrations, and special decimal
-adapters remain outside this verified contract.
+The 1.8.0 tests also cover binary values and mixed storage classes, raw temporal
+representations, default timestamp conversion, and batched and non-batched transfers.
+WAL, concurrent writers/locking, STRICT mode, foreign-key behavior, boolean
+mappings, reverse migrations, and special decimal adapters remain outside this
+verified contract.

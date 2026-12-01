@@ -4,6 +4,10 @@
 
 ### Added
 
+* Add SQLite `raw.values=true` for row-level extraction of values as returned
+  by Xerial JDBC (#86). See the [SQLite driver guide](docs/sqlite.md#value-extraction).
+* Fix SQLite BLOB reads, including empty blobs, NULLs, and mixed storage classes (#86).
+
 * Generate editable PostgreSQL, MariaDB, MySQL, H2 or Oracle schema SQL from live JDBC metadata
   with `create-schema` (#79). The command connects only to the source and
   reports mappings and omissions that need review. Common schemas can be

@@ -254,7 +254,15 @@ public class JdbcConnection extends AbstractConnection implements NativeConnecti
      * @return new instance of statement cache.
      */
     protected StatementCache newStatementCache() {
-        return new StatementCache(getNativeConnection(), statementCacheSize, statementBatchSize, statementFetchSize);
+        return new StatementCache(getNativeConnection(), statementCacheSize, statementBatchSize, statementFetchSize,
+                newTypesConverter());
+    }
+
+    /**
+     * Creates the converter owned by a single statement cache.
+     */
+    protected JdbcTypesConverter newTypesConverter() {
+        return new JdbcTypesConverter();
     }
 
     ParametersParser getParametersParser() {

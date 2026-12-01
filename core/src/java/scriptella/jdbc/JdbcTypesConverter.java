@@ -47,7 +47,7 @@ import java.util.List;
  * @author Fyodor Kupolov
  * @version 1.0
  */
-class JdbcTypesConverter implements Closeable {
+public class JdbcTypesConverter implements Closeable {
     //Closable resources are registered here to be disposed when
     //they go out of scope, e.g. next query row, or after executing an SQL statement
     private List<Closeable> resources;

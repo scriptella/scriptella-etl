@@ -7,6 +7,17 @@ Canonical <code>jdbc:sqlite:</code> URLs are also detected by the default auto d
             classpath="lib/sqlite-jdbc-3.53.4.0.jar"/&gt;</pre>
 <p>The JDBC class is <code>org.sqlite.JDBC</code>. Common JDBC properties and
 transaction behavior apply; see the JDBC package overview.</p>
+<p>Since Scriptella 1.8.0, SQLite BLOBs are read as byte arrays, including empty
+arrays. SQL NULL is returned as Java <code>null</code>.</p>
+<p>Set the connection property <code>raw.values=true</code> to use Xerial JDBC's
+<code>ResultSet.getObject()</code> for every query value. Temporal values stored
+as TEXT, INTEGER or REAL then arrive as strings or numbers. The default
+<code>false</code> preserves existing JDBC temporal conversions based on the
+cached column type, including for later rows whose storage class differs. Use
+<code>raw.values=true</code> to reliably preserve arbitrary mixed storage classes
+as returned by Xerial JDBC. Existing parameter binding rules apply in both
+modes. Raw extraction is subject to precision loss from storage or destination
+affinity.</p>
 <p>Verified scope: file-backed schema creation, reads/writes, persistence, signed
 64-bit integers, common numeric values, Unicode/text, NULL versus empty text,
 commit, rollback, and SQLite to PostgreSQL migration.</p>

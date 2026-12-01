@@ -16,6 +16,15 @@
 package scriptella.driver.sqlite;
 
 import scriptella.jdbc.GenericDriver;
+import scriptella.jdbc.JdbcConnection;
+import scriptella.jdbc.JdbcTypesConverter;
+import scriptella.spi.ConnectionParameters;
+
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Types;
+import java.util.Properties;
 
 /**
  * SQLite adapter using the externally supplied Xerial JDBC driver.
@@ -27,5 +36,43 @@ public class Driver extends GenericDriver {
 
     public Driver() {
         loadDrivers(SQLITE_DRIVER_NAME);
+    }
+
+    @Override
+    protected JdbcConnection connect(ConnectionParameters parameters, Properties props) throws SQLException {
+        boolean rawValues = parameters.getBooleanProperty("raw.values", false);
+        props.remove("raw.values");
+        return new SQLiteConnection(getConnection(parameters.getUrl(), props), parameters, rawValues);
+    }
+
+    private static final class SQLiteConnection extends JdbcConnection {
+        private final boolean rawValues;
+
+        SQLiteConnection(Connection connection, ConnectionParameters parameters, boolean rawValues) {
+            super(connection, parameters);
+            this.rawValues = rawValues;
+        }
+
+        @Override
+        protected JdbcTypesConverter newTypesConverter() {
+            return new SQLiteTypesConverter(rawValues);
+        }
+    }
+
+    private static final class SQLiteTypesConverter extends JdbcTypesConverter {
+        private final boolean rawValues;
+
+        SQLiteTypesConverter(boolean rawValues) {
+            this.rawValues = rawValues;
+        }
+
+        @Override
+        public Object getObject(ResultSet rs, int index, int jdbcType) throws SQLException {
+            // Xerial does not implement getBlob. getObject also handles rows with a different storage class.
+            if (rawValues || jdbcType == Types.BLOB) {
+                return rs.getObject(index);
+            }
+            return super.getObject(rs, index, jdbcType);
+        }
     }
 }

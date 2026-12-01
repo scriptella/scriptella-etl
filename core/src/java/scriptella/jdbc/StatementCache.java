@@ -53,9 +53,13 @@ class StatementCache implements Closeable {
      * @param fetchSize  see {@link java.sql.Statement#setFetchSize(int)}
      */
     public StatementCache(Connection connection, final int size, final int batchSize, final int fetchSize) {
+        this(connection, size, batchSize, fetchSize, new JdbcTypesConverter());
+    }
+
+    StatementCache(Connection connection, int size, int batchSize, int fetchSize, JdbcTypesConverter converter) {
         this.connection = connection;
         this.batchSize = batchSize;
-        this.converter = new JdbcTypesConverter();
+        this.converter = converter;
         this.fetchSize = fetchSize;
         if (size > 0) { //if cache is enabled
             map = new CacheMap(size);
