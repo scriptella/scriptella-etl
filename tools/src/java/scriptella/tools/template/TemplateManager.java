@@ -132,6 +132,11 @@ public class TemplateManager {
         Map<String, ?> map = Collections.emptyMap();
         if (!StringUtils.isEmpty(name)) {
             template = forName(name);
+            if (template instanceof DataMigrator) {
+                // Report retirement before attempting to read obsolete configuration.
+                template.create(map);
+                return;
+            }
             final File filePath = new File(StringUtils.isEmpty(propertiesFile) ? name + ".properties" : propertiesFile);
             if (filePath.isFile()) {
                 try (InputStream input = new FileInputStream(filePath)) {

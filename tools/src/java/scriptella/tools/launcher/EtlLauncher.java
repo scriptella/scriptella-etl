@@ -562,7 +562,7 @@ public class EtlLauncher {
         out.println("  scriptella.sh execute-sql --help");
         out.println("  scriptella.sh inspect --url jdbc:... --output schema.json [options]");
         out.println("  scriptella.sh inspect --help");
-        out.println("  scriptella.sh create-migration --source jdbc:... --target jdbc:... --output migrate.etl.xml");
+        out.println("  scriptella.sh create-migration --source jdbc:... [--target jdbc:...] --output migrate.etl.xml");
         out.println("  scriptella.sh create-migration --help");
         out.println();
         out.println("If no ETL file is specified, Scriptella runs etl.xml from the current directory.");

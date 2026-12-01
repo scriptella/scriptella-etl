@@ -30,13 +30,9 @@ import java.util.TreeMap;
 
 import static scriptella.tools.migration.PortableSchema.*;
 
-/** Plans loads using the foreign keys at the selected endpoint. */
+/** Plans loads using target foreign keys. */
 public final class DependencyPlanner {
     private DependencyPlanner() {
-    }
-
-    public enum Basis {
-        SOURCE_ONLY, TARGET
     }
 
     public enum Issue {
@@ -52,12 +48,11 @@ public final class DependencyPlanner {
         DOWNSTREAM_OF_CYCLE
     }
 
-    /** In a source-only plan, target is null. */
     public record Load(TableName source, TableName target) {
     }
 
     /**
-     * Tables are qualified names at the planning endpoint. Parent diagnostics
+     * Tables are qualified target names. Parent diagnostics
      * list child then parent. The constraint name, when known, is supplied
      * for diagnostics about an individual foreign key.
      */
@@ -67,20 +62,11 @@ public final class DependencyPlanner {
         }
     }
 
-    public record Plan(Basis basis, List<Load> loads, List<Diagnostic> diagnostics) {
+    public record Plan(List<Load> loads, List<Diagnostic> diagnostics) {
         public Plan {
             loads = List.copyOf(loads);
             diagnostics = List.copyOf(diagnostics);
         }
-    }
-
-    /** The source schema should include unselected tables when known. */
-    public static Plan sourceOnly(PortableSchema source, Collection<TableName> selected) {
-        Map<TableName, Load> loads = new HashMap<>();
-        for (TableName name : selected) {
-            loads.put(name, new Load(name, null));
-        }
-        return plan(Basis.SOURCE_ONLY, source, loads);
     }
 
     /**
@@ -94,10 +80,10 @@ public final class DependencyPlanner {
                 throw new IllegalArgumentException("Multiple loads for target table " + destination);
             }
         });
-        return plan(Basis.TARGET, target, loads);
+        return plan(target, loads);
     }
 
-    private static Plan plan(Basis basis, PortableSchema schema, Map<TableName, Load> loads) {
+    private static Plan plan(PortableSchema schema, Map<TableName, Load> loads) {
         Map<TableName, Table> tables = new HashMap<>();
         for (Table table : schema.tables()) {
             if (tables.putIfAbsent(table.name(), table) != null) {
@@ -167,7 +153,7 @@ public final class DependencyPlanner {
                 }
             }
         }
-        return new Plan(basis, ordered, diagnostics);
+        return new Plan(ordered, diagnostics);
     }
 
     /** Two iterative DFS passes identify strongly connected components without recursion. */

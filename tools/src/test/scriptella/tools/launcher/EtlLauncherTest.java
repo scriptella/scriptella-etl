@@ -36,13 +36,17 @@ import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Tests for {@link EtlLauncher}.
@@ -195,6 +199,80 @@ public class EtlLauncherTest extends DBTestCase {
         }
     }
 
+    public void testCreateMigrationReusesSourceInspectionOnlyWhenTargetIsOmitted() throws Exception {
+        String url = "jdbc:h2:mem:launcher_counted_migration";
+        String alias = "jdbc:counted:launcher_migration";
+        var connections = new AtomicInteger();
+        var driver = new org.h2.Driver() {
+            @Override
+            public boolean acceptsURL(String candidate) {
+                return alias.equals(candidate);
+            }
+
+            @Override
+            public Connection connect(String candidate, Properties properties) throws SQLException {
+                if (!acceptsURL(candidate)) {
+                    return null;
+                }
+                connections.incrementAndGet();
+                return super.connect(url, properties);
+            }
+        };
+        var root = Files.createTempDirectory("scriptella-migrate-source");
+        try (var connection = DriverManager.getConnection(url, "sa", "");
+             var sql = connection.createStatement()) {
+            sql.execute("CREATE TABLE ITEMS (ID INT PRIMARY KEY)");
+            DriverManager.registerDriver(driver);
+
+            var launcher = new CapturingLauncher();
+            var simple = root.resolve("source-only.etl.xml");
+            var flexible = root.resolve("flexible");
+            var explicit = root.resolve("explicit.etl.xml");
+            String info = "No target specified. Using source database metadata for both endpoints.";
+            String description = "Generated using source database metadata for both endpoints.";
+
+            assertEquals(EtlLauncher.ErrorCode.OK, launcher.launch(new String[]{"create-migration",
+                    "--source", alias, "--source-user", "sa", "--output", simple.toString()}));
+            assertEquals(1, connections.get());
+            assertTrue(launcher.outText().contains(info));
+            assertFalse(launcher.errText().contains(info));
+            assertTrue(Files.readString(simple).contains("H2 to H2 migration.\n        " + description));
+
+            launcher.reset();
+            assertEquals(EtlLauncher.ErrorCode.OK, launcher.launch(new String[]{"create-migration",
+                    "--source", alias, "--source-user", "sa", "--mode", "flexible", "--output", flexible.toString()}));
+            assertEquals(2, connections.get());
+            assertTrue(launcher.outText().contains(info));
+            assertTrue(Files.readString(flexible.resolve("001-items.etl.xml"))
+                    .contains("H2 to H2 migration.\n        " + description + "\n        Step 001: ITEMS."));
+
+            launcher.reset();
+            assertEquals(EtlLauncher.ErrorCode.OK, launcher.launch(new String[]{"create-migration",
+                    "--source", alias, "--source-user", "sa", "--target", alias, "--target-user", "sa",
+                    "--output", explicit.toString()}));
+            assertEquals(4, connections.get());
+            assertFalse(launcher.outText().contains(info));
+            assertFalse(Files.readString(explicit).contains(description));
+        } finally {
+            DriverManager.deregisterDriver(driver);
+            try (var paths = Files.walk(root)) {
+                for (var path : paths.sorted(Comparator.reverseOrder()).toList()) {
+                    Files.deleteIfExists(path);
+                }
+            }
+        }
+    }
+
+    public void testCreateMigrationRejectsTargetOptionsWithoutTarget() {
+        var launcher = new CapturingLauncher();
+        for (String option : List.of("--target-user", "--target-password-env", "--target-catalog", "--target-schema")) {
+            launcher.reset();
+            assertEquals(EtlLauncher.ErrorCode.UNRECOGNIZED_OPTION, launcher.launch(new String[]{"create-migration",
+                    "--source", "jdbc:unavailable:fixture", option, "fixture", "--output", "unused.etl.xml"}));
+            assertTrue(launcher.errText().contains(option + " requires --target"));
+        }
+    }
+
     public void testCreateMigrationFailsWithoutUsableMappings() throws Exception {
         String sourceUrl = "jdbc:h2:mem:launcher_migration_unmatched";
         var directory = Files.createTempDirectory("scriptella-create-migration");
@@ -314,6 +392,11 @@ public class EtlLauncherTest extends DBTestCase {
                 }
             }
         }
+    }
+
+    public void testRetiredDataMigratorReturnsFailure() {
+        assertEquals(EtlLauncher.ErrorCode.FAILED, new CapturingLauncher().launch(
+                new String[]{"--template", "DataMigrator"}));
     }
 
     public void testLaunch() {

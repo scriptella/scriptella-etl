@@ -21,6 +21,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import static scriptella.tools.migration.DependencyPlanner.*;
 import static scriptella.tools.migration.PortableSchema.*;
@@ -37,7 +39,6 @@ public class DependencyPlannerTest extends TestCase {
         var foreignKeys = List.of(fk("fk_1", parent), fk("fk_2", parent));
         var plan = targetAware(schema(table(child, foreignKeys), table(parent), table(namesake)), matches);
 
-        assertEquals(Basis.TARGET, plan.basis());
         assertEquals(List.of(new Load(sourceNamesake, namesake), new Load(sourceParent, parent),
                 new Load(sourceChild, child)), plan.loads());
         assertEquals(List.of(), plan.diagnostics());
@@ -45,17 +46,16 @@ public class DependencyPlannerTest extends TestCase {
                 table(child, List.of(foreignKeys.get(1), foreignKeys.get(0)))), matches));
     }
 
-    public void testSourceOnlyReportsExcludedMissingAndSelfReferences() {
+    public void testTargetReportsExcludedMissingAndSelfReferences() {
         var child = new TableName("source", "sales", "a_child");
         var parent = new TableName("source", "sales", "z_parent");
         var excluded = new TableName("source", "archive", "z_parent");
         var missing = new TableName("other", "sales", "z_parent");
-        var plan = sourceOnly(schema(table(child, List.of(fk("fk_selected", parent),
+        var plan = targetAware(schema(table(child, List.of(fk("fk_selected", parent),
                 fk("fk_unknown", missing), fk(null, child), fk("fk_excluded", excluded))),
-                table(parent), table(excluded)), List.of(child, parent));
+                table(parent), table(excluded)), Map.of(child, child, parent, parent));
 
-        assertEquals(Basis.SOURCE_ONLY, plan.basis());
-        assertEquals(List.of(new Load(parent, null), new Load(child, null)), plan.loads());
+        assertEquals(List.of(new Load(parent, parent), new Load(child, child)), plan.loads());
         assertEquals(List.of(
                 new Diagnostic(Issue.MISSING_PARENT, List.of(child, missing), "fk_unknown"),
                 new Diagnostic(Issue.EXCLUDED_PARENT, List.of(child, excluded), "fk_excluded"),
@@ -79,11 +79,12 @@ public class DependencyPlannerTest extends TestCase {
                 table(downstream, List.of(fk("downstream_to_third", third))),
                 table(leaf, List.of(fk("leaf_to_downstream", downstream))),
                 table(upstream), table(independent));
-        List<TableName> selected = tables.stream().map(Table::name).toList();
-        var plan = sourceOnly(schema(tables.toArray(Table[]::new)), selected);
+        Map<TableName, TableName> matches = tables.stream().map(Table::name)
+                .collect(Collectors.toMap(Function.identity(), Function.identity()));
+        var plan = targetAware(schema(tables.toArray(Table[]::new)), matches);
 
         assertEquals(List.of(independent, upstream, first, second, third, fourth, downstream, leaf),
-                plan.loads().stream().map(Load::source).toList());
+                plan.loads().stream().map(Load::target).toList());
         assertEquals(List.of(new Diagnostic(Issue.CYCLE, List.of(first, second), null),
                 new Diagnostic(Issue.CYCLE, List.of(third, fourth), null),
                 new Diagnostic(Issue.DOWNSTREAM_OF_CYCLE, List.of(downstream), null),
@@ -91,13 +92,12 @@ public class DependencyPlannerTest extends TestCase {
 
         var reversed = new ArrayList<>(tables);
         Collections.reverse(reversed);
-        assertEquals(plan, sourceOnly(schema(reversed.toArray(Table[]::new)),
-                reversed.stream().map(Table::name).toList()));
+        assertEquals(plan, targetAware(schema(reversed.toArray(Table[]::new)), matches));
     }
 
     public void testEmptySelection() {
-        assertEquals(new Plan(Basis.SOURCE_ONLY, List.of(), List.of()),
-                sourceOnly(schema(table(name("unselected"))), List.of()));
+        assertEquals(new Plan(List.of(), List.of()),
+                targetAware(schema(table(name("unselected"))), Map.of()));
     }
 
     private static TableName name(String name) {

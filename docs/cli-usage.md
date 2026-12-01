@@ -60,6 +60,44 @@ Compatibility note: single-dash long forms (`-help`, `-version`, `-debug`,
 `-quiet`, `-template`, `-nostat`, `-nojmx`) remain accepted for backward
 compatibility. Prefer the canonical double-dash options above in new scripts.
 
+### Generate database migration ETLs
+
+Use live source and target schemas to generate an editable migration ETL:
+
+```sh
+scriptella.sh create-migration --source JDBC_URL --target JDBC_URL --output etl.xml
+```
+
+To draft a migration for a destination that will mirror the source, omit
+`--target`:
+
+```sh
+scriptella.sh create-migration --source JDBC_URL --output etl.xml
+```
+
+Scriptella inspects the source once and uses its metadata for both endpoints.
+Before running the ETL, configure its target connection and update any
+target SQL qualifiers that refer to a different catalog or schema. For
+example, MariaDB's `` INSERT INTO `old_db`.`customers` `` still points to
+`old_db` even if the JDBC URL selects `new_db`. In flexible mode, also review
+the progress-table references in the ETLs and setup SQL. Target inspection
+options require `--target`.
+Explicitly supplying the same URL for both endpoints still inspects them
+separately, so each endpoint can have its own authentication and scope.
+Both single-file and `--mode flexible` directory output accept an omitted target.
+
+### Legacy database migration template
+
+Starting in Scriptella 1.8.0, `--template DataMigrator` exits with status 1
+and shows how to draft a migration from the source schema.
+
+```sh
+scriptella.sh create-migration --source JDBC_URL --output etl.xml
+```
+
+Use Scriptella 1.7.0 for the original DataMigrator workflow. You can run
+previously generated ETL files and their connection properties with Scriptella 1.8.0.
+
 ## 3. Exit codes and failure behavior
 
 | Code | Meaning |

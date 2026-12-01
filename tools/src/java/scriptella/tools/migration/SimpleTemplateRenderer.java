@@ -71,7 +71,7 @@ public final class SimpleTemplateRenderer {
                                    List<String> reviewNotes) {
         Objects.requireNonNull(source);
         Objects.requireNonNull(target);
-        if (plan.basis() != DependencyPlanner.Basis.TARGET || plan.loads().isEmpty()) {
+        if (plan.loads().isEmpty()) {
             throw new IllegalArgumentException("A nonempty target-aware load plan is required");
         }
 

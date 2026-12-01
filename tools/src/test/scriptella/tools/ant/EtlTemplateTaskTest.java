@@ -16,6 +16,7 @@
 package scriptella.tools.ant;
 
 import org.apache.tools.ant.BuildException;
+import org.apache.tools.ant.Project;
 import scriptella.AbstractTestCase;
 import scriptella.tools.template.DataMigrator;
 import scriptella.tools.template.TemplateManager;
@@ -58,6 +59,20 @@ public class EtlTemplateTaskTest extends AbstractTestCase {
         t.setName(DataMigrator.class.getSimpleName());
         t.execute();
         assertTrue(props != null && "AA".equals(props.get("a")) && props.size() == 2);
+    }
+
+    public void testRetiredDataMigratorFailsAntTask() {
+        EtlTemplateTask task = new EtlTemplateTask();
+        task.setProject(new Project());
+        task.setName("DataMigrator");
+        try {
+            task.execute();
+            fail("Expected retired DataMigrator task to fail");
+        } catch (BuildException e) {
+            assertTrue(e.getMessage().contains("The legacy DataMigrator template has been retired in Scriptella 1.8.0."));
+            assertTrue(e.getMessage().contains("scriptella.sh create-migration --source JDBC_URL --output etl.xml"));
+            assertTrue(e.getMessage().contains("use Scriptella 1.7.0."));
+        }
     }
 
 }

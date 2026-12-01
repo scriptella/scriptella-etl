@@ -39,15 +39,4 @@
         <etl inheritAll="false"/>
     </target>
 
-    <target name="template" description="Produces data migration template based on an H2 database">
-        <taskdef resource="antscriptella.properties" classpath="../lib/scriptella.jar;../lib/h2.jar"/>
-        <etl/> <!-- Initialize the database -->
-        <!--
-        Now call the template please note that driver,class,user,password properties must be set
-        before calling this task
-        -->
-        <property file="etl.properties"/>
-        <etl-template name="DataMigrator"/>
-    </target>
-
 </project>

@@ -61,7 +61,7 @@ final class CreateMigrationCommand {
             options = InspectCommand.parseOptions("create-migration", OPTIONS, arguments);
             progress = parseProgress(options.values());
             sourceEndpoint = InspectCommand.Endpoint.parse(options.values(), "--source", "--source-");
-            targetEndpoint = InspectCommand.Endpoint.parse(options.values(), "--target", "--target-");
+            targetEndpoint = parseTarget(options.values());
             path = InspectCommand.outputPath(options.values());
         } catch (InspectCommand.InvalidOption | IllegalArgumentException e) {
             err.println(e.getMessage());
@@ -76,17 +76,25 @@ final class CreateMigrationCommand {
             err.println("Source: " + e.getMessage());
             return ErrorCode.FAILED;
         }
-        try {
-            targetInspection = InspectCommand.inspect(targetEndpoint, Set.of(), Set.of());
-        } catch (InspectCommand.InspectionFailure e) {
-            err.println("Target: " + e.getMessage());
-            return ErrorCode.FAILED;
+        if (targetEndpoint == null) {
+            targetInspection = sourceInspection;
+            out.println("No target specified. Using source database metadata for both endpoints.");
+        } else {
+            try {
+                targetInspection = InspectCommand.inspect(targetEndpoint, Set.of(), Set.of());
+            } catch (InspectCommand.InspectionFailure e) {
+                err.println("Target: " + e.getMessage());
+                return ErrorCode.FAILED;
+            }
         }
 
         PortableSchema source = sourceInspection.schema();
         PortableSchema target = targetInspection.schema();
         String migrationTitle = SimpleTemplateRenderer.migrationTitle(source.dialect(), target.dialect(),
                 sourceInspection.productName(), targetInspection.productName());
+        if (targetEndpoint == null) {
+            migrationTitle += ".\nGenerated using source database metadata for both endpoints";
+        }
         String artifact = progress == null ? "migration ETL" : "migration directory";
         List<String> diagnostics;
         String summary;
@@ -132,6 +140,19 @@ final class CreateMigrationCommand {
         return ErrorCode.OK;
     }
 
+    private static InspectCommand.Endpoint parseTarget(Map<String, String> values)
+            throws InspectCommand.InvalidOption {
+        if (values.containsKey("--target")) {
+            return InspectCommand.Endpoint.parse(values, "--target", "--target-");
+        }
+        for (String option : values.keySet()) {
+            if (option.startsWith("--target-")) {
+                throw new InspectCommand.InvalidOption(option + " requires --target");
+            }
+        }
+        return null;
+    }
+
     private static Progress parseProgress(Map<String, String> values) throws InspectCommand.InvalidOption {
         String mode = values.getOrDefault("--mode", "simple");
         if ("simple".equals(mode)) {
@@ -155,7 +176,9 @@ final class CreateMigrationCommand {
     }
 
     private static void printUsage(PrintStream out) {
-        out.println("Usage: scriptella.sh create-migration --source jdbc:... --target jdbc:... --output FILE [options]");
+        out.println("Usage: scriptella.sh create-migration --source jdbc:... --output PATH [options]");
+        out.println("  --target URL  Inspect a target database (default: reuse source metadata)");
+        out.println("  Target inspection options require --target.");
         out.println("  --source-user USER, --target-user USER                  JDBC usernames");
         out.println("  --source-password-env NAME, --target-password-env NAME  Read JDBC passwords from the environment");
         out.println("  --source-catalog NAME, --target-catalog NAME            Default to each connection's current catalog");
