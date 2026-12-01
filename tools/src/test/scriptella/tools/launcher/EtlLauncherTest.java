@@ -117,7 +117,7 @@ public class EtlLauncherTest extends DBTestCase {
             String[] arguments = {"create-schema", "--source", url, "--source-user", "sa", "--include=--order_%",
                     "--output", output.toString()};
             assertEquals(EtlLauncher.ErrorCode.UNRECOGNIZED_OPTION, launcher.launch(new String[]{
-                    "create-schema", "--source", url, "--source-user", "sa", "--dialect", "mysql", "--output", output.toString()}));
+                    "create-schema", "--source", url, "--source-user", "sa", "--dialect", "sqlite", "--output", output.toString()}));
             assertEquals(EtlLauncher.ErrorCode.OK, launcher.launch(new String[]{
                     "create-schema", "--source", url, "--source-user", "sa", "--include=--order_%", "--dialect", "h2",
                     "--output", output.toString()}));

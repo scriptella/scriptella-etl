@@ -49,6 +49,10 @@ final class PostgreSqlDdlDialect implements DdlDialect {
         int code = jdbcCode(type);
         String nativeName = nativeName(type);
         boolean unsigned = Boolean.TRUE.equals(type.unsigned());
+        if (source == Dialect.MYSQL && nativeName.equals("year")) {
+            return null;
+        }
+        String mysqlFamily = source == Dialect.MYSQL ? "MySQL" : "MariaDB";
         return switch (type.family()) {
             case BOOLEAN -> source == Dialect.MARIADB || source == Dialect.MYSQL
                     ? review(label, "SMALLINT", "BOOLEAN or TINYINT(1) ambiguity", notes) : "BOOLEAN";
@@ -64,18 +68,19 @@ final class PostgreSqlDdlDialect implements DdlDialect {
             case DATE -> "DATE";
             case TIME -> {
                 String sql = temporal(type, label, "TIME", "", notes);
-                yield source == Dialect.MARIADB
-                        ? review(label, sql, "MariaDB TIME durations outside PostgreSQL's time-of-day range", notes) : sql;
+                yield source == Dialect.MARIADB || source == Dialect.MYSQL
+                        ? review(label, sql, mysqlFamily + " TIME durations outside PostgreSQL's time-of-day range", notes) : sql;
             }
             case TIME_WITH_TIME_ZONE -> temporal(type, label, "TIME", " WITH TIME ZONE", notes);
             case TIMESTAMP -> {
                 String sql = temporal(type, label, "TIMESTAMP", "", notes);
-                yield source == Dialect.MARIADB && nativeName.equals("timestamp")
-                        ? review(label, sql, "session time-zone conversion lost when mapping MariaDB TIMESTAMP "
+                yield (source == Dialect.MARIADB || source == Dialect.MYSQL) && nativeName.equals("timestamp")
+                        ? review(label, sql, "session time-zone conversion lost when mapping " + mysqlFamily + " TIMESTAMP "
                                 + "to PostgreSQL TIMESTAMP WITHOUT TIME ZONE", notes) : sql;
             }
             case TIMESTAMP_WITH_TIME_ZONE -> temporal(type, label, "TIMESTAMP", " WITH TIME ZONE", notes);
-            case JSON -> nativeName.equals("jsonb") ? "JSONB" : "JSON";
+            case JSON -> source == Dialect.MYSQL ? review(label, "JSON", "JSON representation and operators", notes)
+                    : nativeName.equals("jsonb") ? "JSONB" : "JSON";
             case UUID -> "UUID";
             case UNKNOWN -> null;
         };

@@ -218,7 +218,14 @@ public final class SimpleTemplateRenderer {
             do {
                 alias = "c" + nextAlias++;
             } while (sourceNames.contains(alias));
-            projections.add(quote(source, origin.name(), from + " source column") + " AS " + alias);
+            String projection = quote(source, origin.name(), from + " source column");
+            if ((source == Dialect.MARIADB || source == Dialect.MYSQL) && source == target
+                    && origin.type().family() == Family.TIME && destination.type().family() == Family.TIME
+                    && !Integer.valueOf(0).equals(origin.type().temporalPrecision())) {
+                // JDBC TIME reads through java.sql.Time, which loses fractional digits.
+                projection = "CAST(" + projection + " AS CHAR)";
+            }
+            projections.add(projection + " AS " + alias);
             destinations.add(quote(target, destination.name(), into + " target column"));
             bindings.add("?{" + alias + "}");
         }

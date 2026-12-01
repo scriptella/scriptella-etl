@@ -17,7 +17,15 @@ package scriptella.tools.migration;
 
 import junit.framework.TestCase;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.sql.Connection;
+import java.sql.DatabaseMetaData;
 import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.sql.SQLFeatureNotSupportedException;
+import java.sql.SQLNonTransientConnectionException;
 import java.sql.Types;
 import java.util.List;
 import java.util.Set;
@@ -80,6 +88,94 @@ public class JdbcSchemaInspectorTest extends TestCase {
             assertTrue(selected.diagnostics().stream().anyMatch(message -> message.contains("outside the selection")));
             assertEquals(List.of("Included table not found in the selected scope: MISSING"),
                     selected.diagnostics().stream().filter(message -> message.startsWith("Included table")).toList());
+        }
+    }
+
+    public void testMySqlFamilyCatalogLookupFallsBackToJdbc() throws Exception {
+        try (var db = DriverManager.getConnection("jdbc:h2:mem:catalog-fallback");
+             var sql = db.createStatement()) {
+            sql.execute("CREATE TABLE EVENTS (ID INT PRIMARY KEY, STAMP TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP)");
+            var jdbc = JdbcSchemaInspector.inspect(db, db.getCatalog(), "PUBLIC", Set.of("EVENTS"), Set.of());
+
+            for (var failure : List.of(new SQLFeatureNotSupportedException(),
+                    new SQLException("Access denied", "42000", 1142),
+                    new SQLException("Unknown column", "42S22", 1054))) {
+                var fallback = inspectMySqlFamily(db, "MariaDB", failure, null);
+                assertEquals(jdbc.tables(), fallback.tables());
+                assertTrue(fallback.diagnostics().stream().anyMatch(note ->
+                        note.contains("unavailable or unsupported") && note.contains("temporal precision")));
+            }
+        }
+    }
+
+    public void testMySqlCatalogMissingRowsFallBackToJdbc() throws Exception {
+        try (var db = DriverManager.getConnection("jdbc:h2:mem:catalog-partial");
+             var sql = db.createStatement()) {
+            sql.execute("CREATE TABLE EVENTS (ID INT PRIMARY KEY, LABEL VARCHAR(20) DEFAULT 'pending')");
+            var jdbc = JdbcSchemaInspector.inspect(db, db.getCatalog(), "PUBLIC", Set.of("EVENTS"), Set.of());
+            String catalogQuery = """
+                    SELECT CAST(? AS VARCHAR) AS TABLE_SCHEMA, CAST(? AS VARCHAR) AS TABLE_NAME, 'ID' AS COLUMN_NAME,
+                           CAST(NULL AS INT) AS DATETIME_PRECISION, NULL AS COLUMN_DEFAULT,
+                           '' AS EXTRA, '' AS GENERATION_EXPRESSION
+                    """;
+            var partial = inspectMySqlFamily(db, "MySQL", null, catalogQuery);
+            assertEquals(jdbc.tables(), partial.tables());
+            assertTrue(partial.diagnostics().stream().anyMatch(note ->
+                    note.contains("column LABEL is missing") && note.contains("Using JDBC metadata")));
+
+            var empty = inspectMySqlFamily(db, "MySQL", null, catalogQuery + " WHERE 1 = 0");
+            assertEquals(jdbc.tables(), empty.tables());
+            assertTrue(empty.diagnostics().stream().anyMatch(note -> note.contains("no matching column rows")));
+        }
+    }
+
+    public void testMySqlCatalogLookupPropagatesConnectionFailures() throws Exception {
+        try (var db = DriverManager.getConnection("jdbc:h2:mem:catalog-connection");
+             var sql = db.createStatement()) {
+            sql.execute("CREATE TABLE EVENTS (ID INT PRIMARY KEY)");
+            var wrapped = new SQLException("Access denied", "42000", 1142);
+            wrapped.setNextException(new SQLNonTransientConnectionException("Connection closed"));
+            for (var failure : List.of(new SQLException("Connection lost", "08S01"),
+                    new SQLNonTransientConnectionException("Connection closed"), wrapped,
+                    new SQLException("Unexpected query error", "HY000"))) {
+                try {
+                    inspectMySqlFamily(db, "MySQL", failure, null);
+                    fail("Expected catalog lookup failure to propagate");
+                } catch (SQLException e) {
+                    assertSame(failure, e);
+                }
+            }
+        }
+    }
+
+    private static PortableSchema inspectMySqlFamily(Connection db, String product, SQLException failure,
+                                                     String catalogQuery) throws SQLException {
+        DatabaseMetaData metadata = db.getMetaData();
+        var mysqlMetadata = (DatabaseMetaData) Proxy.newProxyInstance(JdbcSchemaInspectorTest.class.getClassLoader(),
+                new Class<?>[]{DatabaseMetaData.class}, (proxy, method, args) ->
+                        method.getName().equals("getDatabaseProductName") ? product : invoke(metadata, method, args));
+        var connection = (Connection) Proxy.newProxyInstance(JdbcSchemaInspectorTest.class.getClassLoader(),
+                new Class<?>[]{Connection.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("getMetaData")) {
+                        return mysqlMetadata;
+                    }
+                    if (method.getName().equals("prepareStatement")
+                            && args[0].toString().contains("INFORMATION_SCHEMA.COLUMNS")) {
+                        if (failure != null) {
+                            throw failure;
+                        }
+                        return db.prepareStatement(catalogQuery);
+                    }
+                    return invoke(db, method, args);
+                });
+        return JdbcSchemaInspector.inspect(connection, db.getCatalog(), "PUBLIC", Set.of("EVENTS"), Set.of());
+    }
+
+    private static Object invoke(Object target, Method method, Object[] args) throws Throwable {
+        try {
+            return method.invoke(target, args);
+        } catch (InvocationTargetException e) {
+            throw e.getCause();
         }
     }
 

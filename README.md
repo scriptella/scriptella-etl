@@ -19,8 +19,8 @@ without a proprietary transformation language or graphical designer.
 * **Automation-friendly:** Keep migrations and data jobs in version control and
   run them locally, in build pipelines, or on a schedule.
 * **Migration generation (upcoming in 1.8.0):** Generate editable PostgreSQL,
-  MariaDB or H2 schema SQL and simple or resumable migration ETLs from live JDBC
-  metadata. See the [migration CLI guide](docs/cli-usage.md#generate-target-schema-sql).
+  MariaDB, MySQL, H2 or Oracle schema SQL and simple or resumable migration
+  ETLs from live JDBC metadata. See the [database migration guide](docs/database-migration.md).
 
 ## Project status
 
@@ -212,6 +212,7 @@ artifacts remain Java 17-compatible (`--release 17`).
 * Connection lifetime and early commit/close: [docs/connection-lifecycle.md](docs/connection-lifecycle.md)
 * CSV import benchmarks: [scriptella-benchmarks](https://github.com/scriptella/scriptella-benchmarks)
 * Command-line usage contract and automation templates: [docs/cli-usage.md](docs/cli-usage.md)
+* Generated schema and ETL workflows: [docs/database-migration.md](docs/database-migration.md)
 * Open Knowledge Format: curated machine-readable knowledge about Scriptella's configuration, execution model, providers, JDBC compatibility, CLI, and security: [okf/index.md](https://github.com/scriptella/scriptella-etl/blob/master/okf/index.md)
 * Release history: [CHANGELOG.md](CHANGELOG.md)
 * Maintainer guide: [docs/MAINTAINING.md](docs/MAINTAINING.md)

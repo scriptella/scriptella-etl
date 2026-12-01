@@ -60,196 +60,41 @@ Compatibility note: single-dash long forms (`-help`, `-version`, `-debug`,
 `-quiet`, `-template`, `-nostat`, `-nojmx`) remain accepted for backward
 compatibility. Prefer the canonical double-dash options above in new scripts.
 
-### Generate target schema SQL
+### Database migration commands
 
-**Upcoming in 1.8.0.** `create-schema` reads live JDBC metadata and writes
-editable SQL for PostgreSQL, MariaDB, H2 or Oracle. Place the source JDBC driver JAR in
-the distribution's `lib/` directory. Generation needs only the source
-connection. Apply the SQL separately with a client connected to the target
-database and schema. Offline JSON input is outside the 1.8.0 scope.
+Scriptella 1.8.0 provides three commands for working from live JDBC metadata.
 
-```sh
-scriptella.sh create-schema \
-  --source jdbc:postgresql://localhost/old --source-user app \
-  --source-password-env SOURCE_PASSWORD --source-schema public \
-  --include customers --include orders --dialect mariadb --output schema.sql
-```
-
-For a same-dialect PostgreSQL script, omit `--dialect`:
-
-```sh
-scriptella.sh create-schema \
-  --source jdbc:postgresql://localhost/old --source-user app \
-  --source-password-env SOURCE_PASSWORD --output postgresql-schema.sql
-```
-
-| Option | Behavior |
+| Command | Output |
 | --- | --- |
-| `--source JDBC_URL` | Required live source JDBC URL. |
-| `--output FILE` | Required new SQL file path. Existing files are preserved. |
-| `--dialect postgresql\|mariadb\|h2\|oracle` | Defaults to the source dialect if supported. Otherwise specify the target dialect explicitly. |
-| `--source-user USER`, `--source-password-env NAME` | JDBC username and name of an exported password variable. |
-| `--source-catalog NAME`, `--source-schema NAME` | Override the JDBC connection's current catalog or schema. |
-| `--include NAME`, `--exclude NAME` | Repeat for literal, case-sensitive table names. Without includes, all tables in scope are eligible. Exclusions take precedence. Use `--include=NAME` or `--exclude=NAME` for names starting with a hyphen. |
-| `--help`, `-h` | Display command help when used alone. |
+| `scriptella.sh inspect --url JDBC_URL --output FILE` | Portable schema JSON. |
+| `scriptella.sh create-schema --source JDBC_URL --output FILE` | Editable DDL. Add `--dialect postgresql\|mariadb\|mysql\|h2\|oracle` to override the detected source dialect. |
+| `scriptella.sh create-migration --source JDBC_URL --output PATH` | One editable ETL by default. Use `--mode simple\|flexible` to choose a file or a directory of ordered steps. Pass `--target JDBC_URL` to inspect a live target, or omit it to reuse source metadata. |
 
-Common schemas with supported column types, dimensions, nullability and
-primary and foreign keys can often be applied as generated. For complex or
-uncertain mappings, review the diagnostics in stderr and the SQL header.
-They identify issues such as an unmatched include, an excluded FK parent,
-a lossy type conversion or a default or generated expression that requires
-manual handling. Review indexes, other constraints and database-specific
-objects separately. Table names are quoted and unqualified. Distinct source
-tables that would share a target name cause generation to fail.
+Put external JDBC driver JARs in the distribution's `lib/` directory. Each
+command accepts `--help` or `-h` when used alone and requires a new output
+path. Repeat `--include NAME` or `--exclude NAME` for exact, case-sensitive
+source table names. Exclusions take precedence. Use `--include=NAME` or
+`--exclude=NAME` for names starting with a hyphen.
 
-| Exit status | Meaning |
-| ---: | --- |
-| `0` | SQL was written or help was displayed. The SQL can include review diagnostics. |
-| `1` | Inspection, rendering or writing failed. Examples include no selected tables, colliding names and an existing output file. |
-| `3` | Invalid arguments, such as a missing required option or unsupported explicit dialect. |
+| Options | Commands and behavior |
+| --- | --- |
+| `--user USER`, `--password-env NAME`, `--catalog NAME`, `--schema NAME` | `inspect` connection credentials and scope. |
+| `--source-user USER`, `--source-password-env NAME`, `--source-catalog NAME`, `--source-schema NAME` | Source connection for `create-schema` and `create-migration`. |
+| `--target-user USER`, `--target-password-env NAME`, `--target-catalog NAME`, `--target-schema NAME` | Target connection for `create-migration`. These options require `--target`. |
+| `--migration-id ID` | Flexible mode. Defaults to a new UUID. Explicit IDs use 1–64 lowercase ASCII letters, digits, underscores or hyphens. |
+| `--progress-table NAME`, `--progress-schema NAME`, `--progress-catalog NAME` | Flexible mode. The default table name is `scriptella_migration_progress`. Qualify it by schema or catalog where supported. |
 
-### Generate database migration ETLs
+The password options name environment variables already set in the launcher
+process. Catalog and schema default to the connection's current values where
+JDBC supplies them. Passing the same URL for both endpoints inspects each
+connection separately.
 
-Use live source and target schemas to generate an editable migration ETL:
+All three commands return `0` when an artifact is written or help is
+displayed, `1` for an inspection, generation or output failure, and `3` for
+invalid arguments. Successful generation can include review diagnostics.
 
-```sh
-scriptella.sh create-migration --source JDBC_URL --target JDBC_URL --output etl.xml
-```
-
-To draft a migration for a destination that will mirror the source, omit
-`--target`:
-
-```sh
-scriptella.sh create-migration --source JDBC_URL --output etl.xml
-```
-
-Scriptella inspects the source once and uses its metadata for both endpoints.
-Before running the ETL, configure its target connection and update any
-target SQL qualifiers that refer to a different catalog or schema. For
-example, MariaDB's `` INSERT INTO `old_db`.`customers` `` still points to
-`old_db` even if the JDBC URL selects `new_db`. In flexible mode, also review
-the progress-table references in the ETLs and setup SQL. Target inspection
-options require `--target`.
-Explicitly supplying the same URL for both endpoints still inspects them
-separately, so each endpoint can have its own authentication and scope.
-Both single-file and `--mode flexible` directory output accept an omitted target.
-
-### Migrate an H2 database
-
-Use regular-mode H2 2.4.240 and put its JDBC driver JAR in the distribution's
-`lib/` directory. The example uses local file databases with user `sa`, an
-empty password and the default `PUBLIC` schema. Use the credential options
-for protected databases. Start with a source that contains the selected
-tables and an empty target.
-
-```sh
-scriptella.sh inspect --url jdbc:h2:file:./source --user sa --output source.json
-scriptella.sh create-schema --source jdbc:h2:file:./source --source-user sa --output schema.sql
-# Review schema.sql before applying it.
-scriptella.sh execute-sql --no-substitution --url jdbc:h2:file:./target --user sa schema.sql
-scriptella.sh create-migration --source jdbc:h2:file:./source --source-user sa \
-  --target jdbc:h2:file:./target --target-user sa --output migrate.etl.xml
-```
-
-Add the following between the ETL's description and its first connection.
-
-```xml
-<properties><include href="migration.properties"/></properties>
-```
-
-Create `migration.properties` beside the ETL and review both files.
-
-```properties
-source.driver=org.h2.Driver
-source.url=jdbc:h2:file:./source
-source.user=sa
-source.password=
-target.driver=org.h2.Driver
-target.url=jdbc:h2:file:./target
-target.user=sa
-target.password=
-```
-
-Run `scriptella.sh migrate.etl.xml` and verify the target rows. For a resumable
-load into an empty target, generate with `--mode flexible --output migration`,
-configure the properties file in the directory, apply `setup-progress.sql`
-to the target and follow the generated README.
-
-H2 schema generation covers common signed numbers, booleans, sized character
-and binary data, dates and local times and timestamps, nullability, basic
-literal defaults, and primary and foreign keys. Review omitted or uncertain
-mappings. UUID, JSON, arrays, large objects, time-zone types, computed
-expressions and expression defaults need manual handling. Fractional
-`TIME` values need a reviewed ETL projection. H2 compatibility modes and
-cross-engine H2 migrations are outside the validated workflow.
-
-JDBC reports both H2 identity modes as auto-increment. Schema generation emits
-`GENERATED BY DEFAULT AS IDENTITY` with a diagnostic so inserts can keep the
-source IDs. In regular H2 mode these inserts leave the counter unchanged.
-Before applications write to the target, choose the intended next value
-using the loaded data and the source counter configuration, then adjust it.
-For example, if the intended next value is 43:
-
-```sql
-ALTER TABLE "Items" ALTER COLUMN "ID" RESTART WITH 43;
-```
-
-Review the desired identity mode and synchronize any standalone sequences
-manually. See the [H2 SQL command reference](https://h2database.com/html/commands.html#alter_table_alter).
-
-### Migrate an Oracle database
-
-Install the Oracle JDBC Thin driver in the distribution's `lib/` directory.
-Use `oracle.jdbc.OracleDriver` in the Oracle endpoint's ETL properties.
-For PostgreSQL lanes, install its JDBC driver as well. The validated stack
-uses Oracle Free 23.26.2, ojdbc17 23.26.3.0.0, PostgreSQL 17.11 and pgjdbc
-42.7.13. Oracle-to-Oracle, Oracle-to-PostgreSQL and PostgreSQL-to-Oracle
-cover simple mode. Both Oracle-target directions also cover flexible recovery.
-
-Select one schema using its exact JDBC spelling, usually uppercase for an
-unquoted Oracle user. If omitted, the CLI uses the connection's current
-schema when available. Apply the generated, unqualified SQL as the empty
-target schema owner. For Oracle, the owner needs a tablespace quota and
-the `CREATE TABLE` and, for identities, `CREATE SEQUENCE` privileges.
-
-```sh
-scriptella.sh create-schema \
-  --source jdbc:oracle:thin:@//localhost:1521/FREEPDB1 --source-user SOURCE_APP \
-  --source-password-env SOURCE_PASSWORD --source-schema SOURCE_APP \
-  --dialect oracle --output oracle-schema.sql
-```
-
-Review and apply the schema, then run `create-migration` with both live
-endpoints and use the usual simple or flexible execution workflow.
-For flexible migrations, apply `setup-progress.sql` separately before
-loading. Oracle commits implicitly around DDL.
-
-The supported scope is ordinary relational tables with scalar values,
-literal text and numeric defaults, primary keys and foreign keys to primary
-keys. Oracle `NUMBER`, native binary floats, bounded character types,
-`RAW`, `DATE` and unzoned timestamps are mapped. Oracle `DATE` maps to
-`TIMESTAMP(0)` on PostgreSQL to preserve time of day. Traditional Oracle
-`FLOAT(p)` columns require a manual target mapping. Generated Oracle FK SQL
-omits the default actions and emits supported `ON DELETE CASCADE` and
-`ON DELETE SET NULL` clauses. Review diagnostics for unsupported actions and
-computed columns emitted as ordinary columns.
-
-Oracle target character declarations use character lengths. Check source
-BYTE constraints, the target character set and byte ceilings, padding and
-Oracle's conversion of empty strings to NULL. Check the precision and
-exponent range before loading unbounded PostgreSQL numerics into Oracle.
-Unsigned `BIGINT` maps to `NUMBER(20)`. Add a target constraint if writes
-must enforce the original unsigned range.
-PostgreSQL `bytea` maps to `BLOB`. LOB sizes and batch behavior, zoned
-temporal types, generated expressions, PL/SQL, triggers, partitioning and
-exact schema reconstruction are outside the certified scope.
-
-Generated Oracle `BY DEFAULT` identities accept explicit IDs. Review and
-adjust the identity counter after loading, before allowing generated IDs
-(for example, review `ALTER TABLE ... MODIFY ... GENERATED BY DEFAULT AS
-IDENTITY (START WITH LIMIT VALUE)` for the target version). Oracle
-`NUMBER(38,0)` identity keys map to PostgreSQL `NUMERIC(38,0)` and accept
-explicit IDs there. Configure subsequent automatic ID generation manually.
+See the [database migration guide](database-migration.md) for schema review,
+a worked example, flexible recovery and database compatibility.
 
 ### Legacy database migration template
 
@@ -272,8 +117,7 @@ previously generated ETL files and their connection properties with Scriptella 1
 | `2` | An ETL input file could not be resolved, or the `execute-sql` file is missing. No ETL files are executed if resolution of any command-line file fails. |
 | `3` | An unrecognized launcher option or invalid progress interval was supplied, or `execute-sql` arguments are missing or invalid. |
 
-See [schema generation](#generate-target-schema-sql) for
-`create-schema` exit status details.
+See [database migration commands](#database-migration-commands) for their exit status details.
 
 When several ETL files resolve successfully, the launcher processes them in
 argument order. A runtime or checking failure does not stop later files; the

@@ -19,6 +19,10 @@ import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.SQLFeatureNotSupportedException;
+import java.sql.SQLNonTransientConnectionException;
+import java.sql.SQLRecoverableException;
+import java.sql.SQLTransientConnectionException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -35,14 +39,16 @@ public final class JdbcSchemaInspector {
     private static final Comparator<String> NAMES = Comparator.nullsFirst(Comparator.naturalOrder());
     private static final Comparator<Integer> ORDINALS = Comparator.nullsLast(Comparator.naturalOrder());
 
+    private final Connection connection;
     private final DatabaseMetaData metadata;
     private final Dialect dialect;
     private final String productName;
     private final String escape;
     private final List<String> diagnostics = new ArrayList<>();
 
-    private JdbcSchemaInspector(DatabaseMetaData metadata) throws SQLException {
-        this.metadata = metadata;
+    private JdbcSchemaInspector(Connection connection) throws SQLException {
+        this.connection = connection;
+        this.metadata = connection.getMetaData();
         this.productName = metadata.getDatabaseProductName();
         this.dialect = JdbcTypes.dialect(productName);
         this.escape = metadata.getSearchStringEscape();
@@ -66,7 +72,7 @@ public final class JdbcSchemaInspector {
                                                 Set<String> includes, Set<String> excludes) throws SQLException {
         Set<String> included = tableFilter(includes);
         Set<String> excluded = tableFilter(excludes);
-        var inspector = new JdbcSchemaInspector(connection.getMetaData());
+        var inspector = new JdbcSchemaInspector(connection);
         return new Inspection(inspector.inspect(catalog, schema, included, excluded), inspector.productName);
     }
 
@@ -155,14 +161,24 @@ public final class JdbcSchemaInspector {
 
     private List<Column> columns(TableName table) throws SQLException {
         List<Column> columns = new ArrayList<>();
+        Map<String, MySqlColumn> serverColumns = dialect == Dialect.MYSQL || dialect == Dialect.MARIADB
+                ? mysqlColumns(table) : Map.of();
         try (ResultSet rows = metadata.getColumns(table.catalog(), pattern(table.schema()), pattern(table.name()), null)) {
             while (rows.next()) {
                 if (!table.equals(tableName(rows))) {
                     continue;
                 }
                 String name = rows.getString("COLUMN_NAME");
+                MySqlColumn server = serverColumns.get(name);
+                Integer digits = integer(rows, "DECIMAL_DIGITS");
                 ColumnType type = JdbcTypes.normalize(dialect, rows.getString("TYPE_NAME"),
-                        integer(rows, "DATA_TYPE"), integer(rows, "COLUMN_SIZE"), integer(rows, "DECIMAL_DIGITS"));
+                        integer(rows, "DATA_TYPE"), integer(rows, "COLUMN_SIZE"), digits);
+                if (server != null && type.temporalPrecision() == null && server.temporalPrecision() != null
+                        && (type.family() == Family.TIME || type.family() == Family.TIMESTAMP)) {
+                    type = new ColumnType(type.family(), type.nativeName(), type.jdbcCode(), type.columnSize(),
+                            type.decimalDigits(), type.length(), type.precision(), type.scale(),
+                            server.temporalPrecision(), type.unsigned());
+                }
                 int nullableCode = rows.getInt("NULLABLE");
                 Boolean nullable = rows.wasNull() ? null : switch (nullableCode) {
                     case DatabaseMetaData.columnNullable -> true;
@@ -170,13 +186,22 @@ public final class JdbcSchemaInspector {
                     default -> null;
                 };
                 String defaultExpression = rows.getString("COLUMN_DEF");
+                Boolean generated = flag(rows, "IS_GENERATEDCOLUMN");
+                if (dialect == Dialect.MYSQL && server != null) {
+                    generated = server.generated();
+                    defaultExpression = server.defaultExpression(type.family());
+                }
                 columns.add(new Column(name, integer(rows, "ORDINAL_POSITION"), type, nullable, defaultExpression,
-                        flag(rows, "IS_AUTOINCREMENT"), flag(rows, "IS_GENERATEDCOLUMN")));
+                        flag(rows, "IS_AUTOINCREMENT"), generated));
             }
         }
         columns.sort(Comparator.comparing(Column::ordinal, ORDINALS).thenComparing(Column::name));
         for (Column column : columns) {
             String label = table + " column " + column.name();
+            if (!serverColumns.isEmpty() && !serverColumns.containsKey(column.name())) {
+                diagnostics.add(label + " is missing from INFORMATION_SCHEMA.COLUMNS. "
+                        + "Using JDBC metadata. Review column metadata before migration.");
+            }
             if (column.type().family() == Family.UNKNOWN) {
                 diagnostics.add(label + " has an unmapped JDBC type: " + column.type().nativeName());
             }
@@ -190,6 +215,96 @@ public final class JdbcSchemaInspector {
             }
         }
         return columns;
+    }
+
+    private record MySqlColumn(Integer temporalPrecision, String defaultValue, boolean expressionDefault,
+                               boolean generated) {
+        String defaultExpression(Family family) {
+            if (defaultValue == null) {
+                return null;
+            }
+            if (expressionDefault && family == Family.CHARACTER) {
+                // Keep expressions out of the portable string-literal whitelist.
+                return "(" + defaultValue + ")";
+            }
+            if (!expressionDefault && family == Family.CHARACTER) {
+                return "'" + defaultValue.replace("'", "''") + "'";
+            }
+            return defaultValue;
+        }
+    }
+
+    private Map<String, MySqlColumn> mysqlColumns(TableName table) throws SQLException {
+        String database = table.catalog() == null || table.catalog().isEmpty() ? table.schema() : table.catalog();
+        if (database == null || database.isEmpty()) {
+            reviewJdbcColumnMetadata(table, "JDBC reported no database name for the catalog lookup.");
+            return Map.of();
+        }
+        Map<String, MySqlColumn> columns = new LinkedHashMap<>();
+        try (var query = connection.prepareStatement("""
+                SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATETIME_PRECISION, COLUMN_DEFAULT, EXTRA,
+                       GENERATION_EXPRESSION
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
+                """)) {
+            query.setString(1, database);
+            query.setString(2, table.name());
+            try (var rows = query.executeQuery()) {
+                while (rows.next()) {
+                    if (!database.equals(rows.getString("TABLE_SCHEMA"))
+                            || !table.name().equals(rows.getString("TABLE_NAME"))) {
+                        continue;
+                    }
+                    String expression = rows.getString("GENERATION_EXPRESSION");
+                    columns.put(rows.getString("COLUMN_NAME"), new MySqlColumn(
+                            integer(rows, "DATETIME_PRECISION"), rows.getString("COLUMN_DEFAULT"),
+                            lowerCase(rows.getString("EXTRA")).contains("default_generated"),
+                            expression != null && !expression.isEmpty()));
+                }
+            }
+        } catch (SQLException e) {
+            if (!catalogMetadataUnavailable(e)) {
+                throw e;
+            }
+            reviewJdbcColumnMetadata(table, "The INFORMATION_SCHEMA.COLUMNS lookup is unavailable or unsupported.");
+            return Map.of();
+        }
+        if (columns.isEmpty()) {
+            reviewJdbcColumnMetadata(table, "INFORMATION_SCHEMA.COLUMNS returned no matching column rows.");
+        }
+        return columns;
+    }
+
+    private void reviewJdbcColumnMetadata(TableName table, String reason) {
+        String fields = dialect == Dialect.MYSQL ? "temporal precision, defaults and generated columns"
+                : "temporal precision";
+        diagnostics.add(table + ". " + reason + " Using JDBC column metadata. Review " + fields
+                + " before migration.");
+    }
+
+    private static boolean catalogMetadataUnavailable(SQLException failure) {
+        for (Throwable cause : failure) {
+            if (cause instanceof SQLException sql) {
+                String state = sql.getSQLState();
+                if (sql instanceof SQLNonTransientConnectionException || sql instanceof SQLTransientConnectionException
+                        || sql instanceof SQLRecoverableException || (state != null && state.startsWith("08"))
+                        || sql.getSuppressed().length != 0) {
+                    return false;
+                }
+            }
+        }
+        String state = failure.getSQLState();
+        if (failure instanceof SQLFeatureNotSupportedException || (state != null && state.startsWith("0A"))) {
+            return true;
+        }
+        if ("42S02".equals(state) || "42S22".equals(state) || "42501".equals(state)) {
+            return true;
+        }
+        // MySQL and MariaDB can report access denials with a generic SQL state.
+        return switch (failure.getErrorCode()) {
+            case 1044, 1142, 1143, 1227 -> true;
+            default -> false;
+        };
     }
 
     private PrimaryKey primaryKey(TableName table) throws SQLException {

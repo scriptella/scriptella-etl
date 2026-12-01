@@ -76,6 +76,9 @@ final class JdbcTypes {
     }
 
     private static Family family(Dialect dialect, String type, Integer code) {
+        if (dialect == Dialect.MYSQL && type.equals("json")) {
+            return Family.JSON;
+        }
         if (dialect == Dialect.POSTGRESQL) {
             switch (type) {
                 case "bool":

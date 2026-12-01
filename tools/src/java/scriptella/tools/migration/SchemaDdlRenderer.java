@@ -44,14 +44,14 @@ public final class SchemaDdlRenderer {
 
     public static Ddl render(PortableSchema schema, Dialect target) {
         if (target == null) {
-            throw new IllegalArgumentException("Choose --dialect postgresql, mariadb, h2, or oracle for this source.");
+            throw new IllegalArgumentException("Choose --dialect postgresql, mariadb, mysql, h2, or oracle for this source.");
         }
         DdlDialect renderer = switch (target) {
             case POSTGRESQL -> new PostgreSqlDdlDialect();
-            case MARIADB -> new MariaDbDdlDialect();
+            case MARIADB, MYSQL -> new MySqlFamilyDdlDialect(target);
             case H2 -> new H2DdlDialect();
             case ORACLE -> new OracleDdlDialect();
-            default -> throw new IllegalArgumentException("Choose --dialect postgresql, mariadb, h2, or oracle for this source.");
+            default -> throw new IllegalArgumentException("Choose --dialect postgresql, mariadb, mysql, h2, or oracle for this source.");
         };
         if (schema.tables().isEmpty()) {
             throw new IllegalArgumentException("No tables selected.");
@@ -176,9 +176,24 @@ public final class SchemaDdlRenderer {
                 yield expression.matches("[01]") && !type.equals("BOOLEAN") ? expression : null;
             }
             case INTEGER, DECIMAL, FLOATING_POINT -> expression.matches("[+-]?[0-9]+(?:\\.[0-9]+)?") ? expression : null;
-            case CHARACTER -> expression.matches("'(?:[^'\\\\\\p{Cntrl}]|'')*'") ? expression : null;
+            case CHARACTER -> target instanceof MySqlFamilyDdlDialect family && !family.supportsLiteralDefault(type)
+                    ? null : expression.matches("'(?:[^'\\\\\\p{Cntrl}]|'')*'") ? expression : null;
+            case TIMESTAMP -> target instanceof MySqlFamilyDdlDialect && source == Dialect.MYSQL
+                    ? currentTimestampDefault(expression, column.type().temporalPrecision()) : null;
             default -> null;
         };
+    }
+
+    private static String currentTimestampDefault(String expression, Integer precision) {
+        if (precision == null || precision < 0 || precision > 6) {
+            return null;
+        }
+        String withPrecision = "CURRENT_TIMESTAMP(" + precision + ")";
+        if (expression.equalsIgnoreCase(withPrecision)) {
+            return withPrecision;
+        }
+        return precision == 0 && (expression.equalsIgnoreCase("CURRENT_TIMESTAMP")
+                || expression.equalsIgnoreCase("CURRENT_TIMESTAMP()")) ? "CURRENT_TIMESTAMP" : null;
     }
 
     private void appendForeignKey(StringBuilder body, Table table, ForeignKey key, Table parent) {

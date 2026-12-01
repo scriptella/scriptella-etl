@@ -4,21 +4,26 @@
 
 ### Added
 
-* Generate editable PostgreSQL, MariaDB, H2 or Oracle schema SQL from live JDBC metadata
+* Generate editable PostgreSQL, MariaDB, MySQL, H2 or Oracle schema SQL from live JDBC metadata
   with `create-schema` (#79). The command connects only to the source and
   reports mappings and omissions that need review. Common schemas can be
   applied as generated after review. Offline JSON input is deferred.
-  See the [schema generation guide](docs/cli-usage.md#generate-target-schema-sql).
+  See the [schema generation guide](docs/database-migration.md#generate-and-apply-target-ddl).
 * Export portable schema JSON with `inspect` and generate simple or resumable
   ETL artifacts with `create-migration` (#79).
 
 * Validate Oracle-to-Oracle, Oracle-to-PostgreSQL and PostgreSQL-to-Oracle
   migrations with Oracle Free 23.26.2, including flexible recovery on Oracle
-  targets. See the [Oracle migration workflow](docs/cli-usage.md#migrate-an-oracle-database) (#79).
+  targets. See the [Oracle migration workflow](docs/database-migration.md#oracle) (#79).
 * Validate simple and resumable H2-to-H2 migrations with H2 2.4.240. Generated
   H2 identities accept explicit IDs and require a manual counter review after
   loading. Cross-engine H2 migrations are best-effort. See the
-  [H2 migration workflow](docs/cli-usage.md#migrate-an-h2-database).
+  [H2 migration workflow](docs/database-migration.md#h2).
+
+* Validate simple MySQL-to-MySQL, MySQL-to-PostgreSQL and PostgreSQL-to-MySQL
+  migrations with MySQL 8.4.11, plus flexible recovery on both MySQL targets.
+  Preserve fractional temporal precision in same-engine MySQL and MariaDB
+  migration. See the [MySQL migration workflow](docs/database-migration.md#mysql) (#79).
 
 ### Upgrade notes
 

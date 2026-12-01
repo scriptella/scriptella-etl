@@ -26,12 +26,18 @@ import java.util.regex.Pattern;
 import static scriptella.tools.migration.DdlDialect.*;
 import static scriptella.tools.migration.PortableSchema.*;
 
-final class MariaDbDdlDialect implements DdlDialect {
+final class MySqlFamilyDdlDialect implements DdlDialect {
     private static final Pattern SIZED_KEY_TYPE = Pattern.compile("(?:VAR)?(CHAR|BINARY)\\(([0-9]+)\\)");
+
+    private final boolean mysql;
+
+    MySqlFamilyDdlDialect(Dialect target) {
+        mysql = target == Dialect.MYSQL;
+    }
 
     @Override
     public String displayName() {
-        return "MariaDB";
+        return mysql ? "MySQL" : "MariaDB";
     }
 
     @Override
@@ -42,7 +48,7 @@ final class MariaDbDdlDialect implements DdlDialect {
 
     @Override
     public String collisionKey(String name) {
-        // MariaDB table name case sensitivity depends on target server configuration.
+        // Table name case sensitivity depends on target server configuration.
         return name.toLowerCase(Locale.ROOT);
     }
 
@@ -53,13 +59,18 @@ final class MariaDbDdlDialect implements DdlDialect {
 
     @Override
     public String identity(Dialect source, Table table, Column column, String label, Consumer<String> notes) {
-        if (source == Dialect.MARIADB && column.type().family() == Family.INTEGER
+        if ((mysql || source == Dialect.MARIADB) && column.type().family() == Family.INTEGER
                 && table.primaryKey() != null && !table.primaryKey().columns().isEmpty()
                 && column.name().equals(table.primaryKey().columns().get(0))) {
             notes.accept(label + " uses a fresh AUTO_INCREMENT counter. Review the next value after loading data.");
             return " AUTO_INCREMENT";
         }
         return null;
+    }
+
+    boolean supportsLiteralDefault(String type) {
+        // MySQL requires an expression form for defaults on these large-value types.
+        return !mysql || !(type.endsWith("TEXT") || type.endsWith("BLOB") || type.equals("JSON"));
     }
 
     @Override
@@ -78,7 +89,7 @@ final class MariaDbDdlDialect implements DdlDialect {
             }
         }
         if (bytes > 3072) {
-            notes.accept(label + " may exceed MariaDB InnoDB index size limits. "
+            notes.accept(label + " may exceed " + displayName() + " InnoDB index size limits. "
                     + "Review indexed column lengths, target character set and InnoDB settings.");
         }
     }
@@ -86,7 +97,7 @@ final class MariaDbDdlDialect implements DdlDialect {
     @Override
     public String foreignKeyIssue(String update, String delete, boolean hasNonNullableColumn) {
         return hasNonNullableColumn && ("SET NULL".equals(update) || "SET NULL".equals(delete))
-                ? " omitted (SET NULL requires nullable child columns in MariaDB). "
+                ? " omitted (SET NULL requires nullable child columns in " + displayName() + "). "
                         + "Review child nullability or choose a different referential action before adding the constraint."
                 : null;
     }
@@ -96,11 +107,14 @@ final class MariaDbDdlDialect implements DdlDialect {
         int code = jdbcCode(type);
         String nativeName = nativeName(type);
         boolean unsigned = Boolean.TRUE.equals(type.unsigned());
+        if (source == Dialect.MYSQL && nativeName.equals("year")) {
+            return null;
+        }
         return switch (type.family()) {
             case BOOLEAN -> source == Dialect.MARIADB || source == Dialect.MYSQL ? "TINYINT(1)" : "BOOLEAN";
             case INTEGER -> withUnsigned(nativeName.startsWith("mediumint") ? "MEDIUMINT" : integer(code, "TINYINT"),
                     unsigned);
-            case DECIMAL -> withUnsigned(decimal(type, label, notes), unsigned);
+            case DECIMAL -> withUnsigned(decimal(type, label, notes, mysql ? 30 : 38), unsigned);
             case FLOATING_POINT -> withUnsigned(isSinglePrecision(code, nativeName) ? "FLOAT" : "DOUBLE", unsigned);
             case CHARACTER -> character(source, type, label, code, nativeName, notes);
             case BINARY -> binary(source, type, label, code, nativeName, notes);
@@ -108,11 +122,11 @@ final class MariaDbDdlDialect implements DdlDialect {
             case TIME -> temporal(type, label, "TIME", "", notes);
             case TIME_WITH_TIME_ZONE, UNKNOWN -> null;
             case TIMESTAMP -> temporal(type, label,
-                    source == Dialect.MARIADB && nativeName.equals("timestamp") ? "TIMESTAMP" : "DATETIME", "", notes);
+                    (source == Dialect.MARIADB || source == Dialect.MYSQL) && nativeName.equals("timestamp") ? "TIMESTAMP" : "DATETIME", "", notes);
             case TIMESTAMP_WITH_TIME_ZONE ->
                     review(label, temporal(type, label, "DATETIME", "", notes), "time zone semantics", notes);
             case JSON -> review(label, "JSON", "JSON representation and operators", notes);
-            case UUID -> "UUID";
+            case UUID -> mysql ? null : "UUID";
         };
     }
 
@@ -120,11 +134,11 @@ final class MariaDbDdlDialect implements DdlDialect {
         return unsigned ? sql + " UNSIGNED" : sql;
     }
 
-    private static String decimal(ColumnType type, String label, Consumer<String> notes) {
+    private static String decimal(ColumnType type, String label, Consumer<String> notes, int maxScale) {
         Integer precision = type.precision();
         Integer scale = type.scale();
         if (precision != null && precision > 0 && precision <= 65
-                && scale != null && scale >= 0 && scale <= Math.min(38, precision)) {
+                && scale != null && scale >= 0 && scale <= Math.min(maxScale, precision)) {
             return "DECIMAL(" + precision + "," + scale + ")";
         }
         return review(label, "DECIMAL(38,10)", "unbounded or unsupported numeric dimensions", notes);
@@ -136,7 +150,7 @@ final class MariaDbDdlDialect implements DdlDialect {
             return review(label, "LONGTEXT", "allowed values", notes);
         }
         if (Set.of("tinytext", "text", "mediumtext", "longtext").contains(nativeName)) {
-            return source == Dialect.MARIADB ? nativeName.toUpperCase(Locale.ROOT)
+            return (source == Dialect.MARIADB || source == Dialect.MYSQL) ? nativeName.toUpperCase(Locale.ROOT)
                     : review(label, "LONGTEXT", "text size limits", notes);
         }
         String sized = sizedCharacter(type, code, 255, 16383);
@@ -145,7 +159,7 @@ final class MariaDbDdlDialect implements DdlDialect {
 
     private static String binary(Dialect source, ColumnType type, String label, int code, String nativeName,
                                  Consumer<String> notes) {
-        if (source == Dialect.MARIADB && Set.of("tinyblob", "blob", "mediumblob", "longblob").contains(nativeName)) {
+        if ((source == Dialect.MARIADB || source == Dialect.MYSQL) && Set.of("tinyblob", "blob", "mediumblob", "longblob").contains(nativeName)) {
             return nativeName.toUpperCase(Locale.ROOT);
         }
         Integer length = type.length();
