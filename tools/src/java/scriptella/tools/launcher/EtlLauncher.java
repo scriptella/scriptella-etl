@@ -493,6 +493,8 @@ public class EtlLauncher {
 
     private void printSqlUsage() {
         getOut().println("Usage: scriptella.sh execute-sql --url jdbc:... [options] file.sql");
+        getOut().println("Executes DDL and updates against a database.");
+        getOut().println("  -h, --help           Show this help");
         getOut().println("  --user NAME           JDBC username");
         getOut().println("  --password VALUE      JDBC password (convenience syntax; may be visible in shell history/process listings)");
         getOut().println("                        Prefer --password '${env.DB_PASSWORD}' so the secret stays in the environment.");
@@ -505,9 +507,15 @@ public class EtlLauncher {
         getOut().println("      --no-jmx          Disable JMX registration");
         getOut().println("      --no-stat         Disable execution statistics");
         getOut().println("  -v, --version         Show version information");
-        getOut().println("Common options may appear before or after execute-sql.");
-        getOut().println("SQL files are UTF-8. System properties are expanded by default.");
-        getOut().println("Updates and DDL only; use ETL queries to process result sets.");
+        getOut().println("Use -- before a filename beginning with '-'. Common options can precede execute-sql.");
+        getOut().println("Takes one UTF-8 SQL file. Property substitution is enabled by default.");
+        getOut().println("Commits on success and attempts rollback on failure. DDL behavior depends on");
+        getOut().println("the database. Check the target before retrying. Use ETL queries for result sets.");
+        getOut().println("Completion goes to stdout and diagnostics to stderr. Reports can replace an");
+        getOut().println("existing file; choose a path distinct from the SQL input.");
+        getOut().println("Exit: 0 success (execution or help), 1 execution/report failure, 2 missing file, 3 invalid arguments.");
+        getOut().println("Example: scriptella.sh execute-sql --url jdbc:h2:./target --user sa schema.sql");
+        getOut().println("Related: create-schema --help generates DDL; inspect --help checks target metadata.");
     }
 
     private static boolean isHelpOption(String arg) {
@@ -561,14 +569,15 @@ public class EtlLauncher {
         out.println();
         out.println("Usage:");
         out.println("  java -jar scriptella.jar [options] [<etl-file>...]");
-        out.println("  scriptella.sh execute-sql --url jdbc:... [options] file.sql");
-        out.println("  scriptella.sh execute-sql --help");
-        out.println("  scriptella.sh inspect --url jdbc:... --output schema.json [options]");
-        out.println("  scriptella.sh inspect --help");
-        out.println("  scriptella.sh create-migration --source jdbc:... [--target jdbc:...] --output migrate.etl.xml");
-        out.println("  scriptella.sh create-schema --source jdbc:... --output schema.sql");
-        out.println("  scriptella.sh create-schema --help");
-        out.println("  scriptella.sh create-migration --help");
+        out.println("  scriptella.sh [options] [<etl-file>...]");
+        out.println();
+        out.println("Database commands (run scriptella.sh COMMAND --help):");
+        out.println("  inspect           Read JDBC metadata into a JSON file");
+        out.println("  create-schema     Generate target DDL from live JDBC metadata");
+        out.println("  execute-sql       Apply a SQL file to a database");
+        out.println("  create-migration  Generate ETL from live JDBC metadata");
+        out.println("Migration order: inspect (optional), generate DDL, apply DDL, generate ETL, run ETL.");
+        out.println("Running an ETL can modify databases or files.");
         out.println();
         out.println("If no ETL file is specified, Scriptella runs etl.xml from the current directory.");
         out.println();

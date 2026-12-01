@@ -93,8 +93,18 @@ All three commands return `0` when an artifact is written or help is
 displayed, `1` for an inspection, generation or output failure, and `3` for
 invalid arguments. Successful generation can include review diagnostics.
 
-See the [database migration guide](database-migration.md) for schema review,
-a worked example, flexible recovery and database compatibility.
+Start with `scriptella.sh --help` and use `scriptella.sh COMMAND --help` for
+examples and related commands. Inspect the source if you need a metadata
+snapshot, generate and review the DDL, apply it with `execute-sql`, generate
+ETL against the prepared target, then configure and run the ETL. Applying
+DDL and running the ETL can change the target. Verify the result through a
+fresh connection.
+
+`inspect` writes its JSON snapshot and metadata diagnostics to the requested
+file. The generators write summaries to stdout and review diagnostics to
+stderr. Use the artifact files and exit status for automation. See the
+[database migration guide](database-migration.md) for a worked example,
+runtime credential settings, flexible recovery and validated dialects.
 
 ### Legacy database migration template
 
@@ -334,7 +344,9 @@ Successful completion is written to stdout unless `--quiet` is used;
 stack traces enabled by `--debug`. `--check` applies only to ETL XML files.
 
 Execution commits on success and attempts rollback on failure; DDL transaction
-behavior depends on the database. Completion reports statements executed and the
+behavior depends on the database. Check target state before retrying. A JSON
+report can replace an existing file and must use a path distinct from the SQL
+input. Completion reports statements executed and the
 sum of positive JDBC update counts. Queries and result dumping require normal
 ETL query elements.
 

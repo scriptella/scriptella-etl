@@ -84,6 +84,7 @@ final class InspectCommand {
             options = Options.parse(arguments);
         } catch (InvalidOption e) {
             err.println(e.getMessage());
+            err.println("Run scriptella.sh inspect --help for usage.");
             return ErrorCode.UNRECOGNIZED_OPTION;
         }
 
@@ -199,14 +200,20 @@ final class InspectCommand {
 
     private static void printUsage(PrintStream out) {
         out.println("Usage: scriptella.sh inspect --url jdbc:... --output FILE [options]");
+        out.println("Read-only JDBC metadata inspection. Writes a versioned UTF-8 JSON snapshot.");
+        out.println("  -h, --help           Show this help");
         out.println("  --user USER          JDBC username");
         out.println("  --password-env NAME  Read the JDBC password from an environment variable");
         out.println("  --catalog NAME       Select a catalog (defaults to the current catalog)");
         out.println("  --schema NAME        Select a schema (defaults to the current schema)");
         out.println("  --include NAME       Include an exact table name (repeat for each name)");
         out.println("  --exclude NAME       Exclude an exact table name (repeat for each name)");
-        out.println("The output file must not already exist. Use --include=NAME or --exclude=NAME for names starting with '-'.");
-        out.println("Place external JDBC driver JARs in the distribution's lib/ directory.");
+        out.println("With no --include, select all tables in scope. Excludes take precedence.");
+        out.println("Use --option=VALUE for values starting with '-'. The output file must be new.");
+        out.println("Install the JDBC driver in lib/. The snapshot contains metadata and diagnostics.");
+        out.println("Exit: 0 success (snapshot or help), 1 inspection/output failure, 3 invalid arguments.");
+        out.println("Example: scriptella.sh inspect --url jdbc:h2:./source --user sa --output source.json");
+        out.println("Next: create-schema --help to generate SQL, or inspect the target after migration.");
     }
 
     private record Options(Endpoint endpoint, Path output, Set<String> includes, Set<String> excludes) {
@@ -229,7 +236,7 @@ final class InspectCommand {
             int equals = argument.indexOf('=');
             String option = equals < 0 ? argument : argument.substring(0, equals);
             if (!allowed.contains(option)) {
-                throw new InvalidOption("Unrecognized " + command + " option. Run " + command + " --help for usage.");
+                throw new InvalidOption("Unrecognized " + command + " option.");
             }
             boolean tableFilter = "--include".equals(option) || "--exclude".equals(option);
             String value;
@@ -255,7 +262,7 @@ final class InspectCommand {
     static Path outputPath(Map<String, String> values) throws InvalidOption {
         String output = values.getOrDefault("--output", "");
         if (output.isEmpty()) {
-            throw new InvalidOption("--output requires a destination file");
+            throw new InvalidOption("--output requires a destination path");
         }
         try {
             return Path.of(output);
@@ -283,7 +290,7 @@ final class InspectCommand {
                 }
                 String password = System.getenv(passwordEnv);
                 if (password == null) {
-                    throw new InvalidOption("The " + prefix + "password-env variable is not set");
+                    throw new InvalidOption("Environment variable " + passwordEnv + " (from " + prefix + "password-env) is not set");
                 }
                 properties.setProperty("password", password);
             }

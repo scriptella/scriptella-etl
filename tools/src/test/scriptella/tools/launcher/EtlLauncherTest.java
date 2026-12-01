@@ -106,6 +106,17 @@ public class EtlLauncherTest extends DBTestCase {
         assertTrue(launcher.errText().contains("Missing value for --output"));
     }
 
+    public void testMigrationArgumentErrorsPointToCommandHelp() {
+        var launcher = new CapturingLauncher();
+        for (String command : List.of("inspect", "create-schema", "create-migration")) {
+            launcher.reset();
+            assertEquals(EtlLauncher.ErrorCode.UNRECOGNIZED_OPTION, launcher.launch(new String[]{command}));
+            assertEquals("", launcher.outText());
+            assertTrue(launcher.errText().contains("requires a JDBC URL"));
+            assertTrue(launcher.errText().contains("scriptella.sh " + command + " --help"));
+        }
+    }
+
     public void testCreateSchemaValidatesDialectAndUnqualifiedNames() throws Exception {
         String url = "jdbc:h2:mem:launcher_schema";
         var directory = Files.createTempDirectory("scriptella-create-schema");

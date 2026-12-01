@@ -65,6 +65,7 @@ final class CreateMigrationCommand {
             path = InspectCommand.outputPath(options.values());
         } catch (InspectCommand.InvalidOption | IllegalArgumentException e) {
             err.println(e.getMessage());
+            err.println("Run scriptella.sh create-migration --help for usage.");
             return ErrorCode.UNRECOGNIZED_OPTION;
         }
 
@@ -177,6 +178,8 @@ final class CreateMigrationCommand {
 
     private static void printUsage(PrintStream out) {
         out.println("Usage: scriptella.sh create-migration --source jdbc:... --output PATH [options]");
+        out.println("Reads live JDBC metadata and writes ETL artifacts without copying rows.");
+        out.println("  -h, --help  Show this help");
         out.println("  --target URL  Inspect a target database (default: reuse source metadata)");
         out.println("  Target inspection options require --target.");
         out.println("  --source-user USER, --target-user USER                  JDBC usernames");
@@ -185,10 +188,30 @@ final class CreateMigrationCommand {
         out.println("  --source-schema NAME, --target-schema NAME              Default to each connection's current schema");
         out.println("  --include NAME, --exclude NAME  Select exact source table names (repeat for each name)");
         out.println("  --mode simple|flexible  Write one ETL (default) or a runnable directory");
-        out.println("Flexible mode options:");
-        out.println("  --migration-id ID     Use a specific ID (default: a new UUID)");
+        out.println("Flexible mode only:");
+        out.println("  --migration-id ID     1-64 lowercase ASCII letters, digits, '_' or '-' (default: a new UUID)");
         out.println("  --progress-table NAME  Default: scriptella_migration_progress");
         out.println("  --progress-schema NAME, --progress-catalog NAME  Qualify the progress table where supported");
-        out.println("The output path must not already exist. Place JDBC driver JARs in the distribution's lib/ directory.");
+        out.println("With no --include, select all source tables in scope. Excludes take precedence.");
+        out.println("Use --option=VALUE for values starting with '-'. The output path must be new.");
+        out.println("Install the JDBC drivers in lib/. Review omitted tables and Review: messages on stderr.");
+        out.println("Validated workflows cover PostgreSQL, MariaDB, MySQL, H2 and Oracle (see the migration guide).");
+        out.println("Prepare the target schema first (create-schema --help, then execute-sql --help).");
+        out.println("Without --target, check and adjust generated target qualifiers before running.");
+        out.println("For simple mode, add this after </description> and before the first <connection>:");
+        out.println("  <properties><include href=\"migration.properties\"/></properties>");
+        out.println("Beside the ETL, set source.driver, source.url, source.user and source.password");
+        out.println("in migration.properties, plus the corresponding target.* keys. Use empty values");
+        out.println("for unused credentials or references such as ${env.DB_PASSWORD} for exported secrets.");
+        out.println("For H2, set both driver values to org.h2.Driver.");
+        out.println("Run: scriptella.sh migrate.etl.xml  (simple mode has no resume tracking).");
+        out.println("Flexible mode: fill in migration.properties, apply setup-progress.sql and follow");
+        out.println("the generated README. Re-run the same directory after a failure to skip completed");
+        out.println("steps. Target writes and completion markers must share a transaction.");
+        out.println("Exit: 0 success (artifacts or help, review may remain), 1 generation failure, 3 invalid arguments.");
+        out.println("Example:");
+        out.println("  scriptella.sh create-migration --source jdbc:h2:./source --source-user sa \\");
+        out.println("    --target jdbc:h2:./target --target-user sa --output migrate.etl.xml");
+        out.println("Verify target rows with a fresh connection after execution.");
     }
 }
