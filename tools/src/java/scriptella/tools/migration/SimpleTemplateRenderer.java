@@ -53,6 +53,16 @@ public final class SimpleTemplateRenderer {
      */
     public static Template render(Dialect source, Dialect target, DependencyPlanner.Plan plan,
                                   Map<TableName, List<ColumnMapping>> mappings, List<String> reviewNotes) {
+        List<String> diagnostics = reviewPlan(source, target, plan, reviewNotes);
+        StringBuilder steps = new StringBuilder();
+        for (DependencyPlanner.Load load : plan.loads()) {
+            appendLoad(steps, source, target, load, mappings, diagnostics);
+        }
+        return template(steps, diagnostics, false);
+    }
+
+    static List<String> reviewPlan(Dialect source, Dialect target, DependencyPlanner.Plan plan,
+                                   List<String> reviewNotes) {
         Objects.requireNonNull(source);
         Objects.requireNonNull(target);
         if (plan.basis() != DependencyPlanner.Basis.TARGET || plan.loads().isEmpty()) {
@@ -71,15 +81,10 @@ public final class SimpleTemplateRenderer {
         for (DependencyPlanner.Diagnostic diagnostic : plan.diagnostics()) {
             diagnostics.add(dependencyNote(diagnostic));
         }
-        StringBuilder steps = new StringBuilder();
-        for (DependencyPlanner.Load load : plan.loads()) {
-            List<ColumnMapping> columns = mappings.get(load.source());
-            if (columns == null) {
-                throw new IllegalArgumentException("Missing column mappings for " + load.source());
-            }
-            appendLoad(steps, source, target, load, columns, diagnostics);
-        }
+        return diagnostics;
+    }
 
+    static Template template(CharSequence steps, List<String> diagnostics, boolean flexible) {
         StringBuilder xml = new StringBuilder("""
                 <?xml version="1.0" encoding="UTF-8"?>
                 <!DOCTYPE etl SYSTEM "http://scriptella.org/dtd/etl.dtd">
@@ -93,7 +98,12 @@ public final class SimpleTemplateRenderer {
         }
         xml.append("""
                     </description>
-                    <connection id="source" driver="${source.driver}" url="${source.url}"
+                """);
+        if (flexible) {
+            xml.append("    <connection id=\"migration-control\" driver=\"jexl\"/>\n");
+        }
+        xml.append("""
+                    <connection id="source" driver="${source.driver}" url="${source.url}"%s
                                 user="${source.user}" password="${source.password}">
                         keepformat=true
                     </connection>
@@ -101,7 +111,7 @@ public final class SimpleTemplateRenderer {
                                 user="${target.user}" password="${target.password}">
                         keepformat=true
                     </connection>
-                """);
+                """.formatted(flexible ? " lazy-init=\"true\"" : ""));
         return new Template(xml.append(steps).append("</etl>\n").toString(), diagnostics);
     }
 
@@ -119,8 +129,12 @@ public final class SimpleTemplateRenderer {
         }
     }
 
-    private static void appendLoad(StringBuilder xml, Dialect source, Dialect target, DependencyPlanner.Load load,
-                                   List<ColumnMapping> columns, List<String> diagnostics) {
+    static void appendLoad(StringBuilder xml, Dialect source, Dialect target, DependencyPlanner.Load load,
+                           Map<TableName, List<ColumnMapping>> mappings, List<String> diagnostics) {
+        List<ColumnMapping> columns = mappings.get(load.source());
+        if (columns == null) {
+            throw new IllegalArgumentException("Missing column mappings for " + load.source());
+        }
         String from = tableSql(source, load.source());
         String into = tableSql(target, load.target());
         Set<String> sourceNames = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
@@ -205,17 +219,21 @@ public final class SimpleTemplateRenderer {
         };
     }
 
-    private static boolean usesBackticks(Dialect dialect) {
+    static boolean usesBackticks(Dialect dialect) {
         return dialect == Dialect.MARIADB || dialect == Dialect.MYSQL;
     }
 
-    private static String tableSql(Dialect dialect, TableName table) {
-        String qualifier = usesBackticks(dialect) ? table.catalog() : table.schema();
+    static String tableSql(Dialect dialect, TableName table) {
+        String qualifier = sqlQualifier(dialect, table);
         String name = quote(dialect, table.name(), table.toString());
         return qualifier == null ? name : quote(dialect, qualifier, table.toString()) + "." + name;
     }
 
-    private static String quote(Dialect dialect, String name, String context) {
+    static String sqlQualifier(Dialect dialect, TableName table) {
+        return usesBackticks(dialect) ? table.catalog() : table.schema();
+    }
+
+    static String quote(Dialect dialect, String name, String context) {
         boolean backticks = usesBackticks(dialect);
         // Scriptella scans substitutions even inside quotes and does not tokenize backtick quotes.
         if (name.isEmpty() || name.codePoints().anyMatch(cp -> cp < 0x20 || !isXmlCharacter(cp))
@@ -235,7 +253,7 @@ public final class SimpleTemplateRenderer {
                 || cp >= 0x10000 && cp <= 0x10ffff;
     }
 
-    private static String xmlText(String text) {
+    static String xmlText(String text) {
         StringBuilder escaped = new StringBuilder(text.length());
         text.codePoints().forEach(cp -> {
             switch (cp) {

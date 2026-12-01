@@ -8,6 +8,7 @@
     <path id="test.classpath">
         <path refid="classpath"/>
         <pathelement location="${basedir}/../core/build/tmp/tests"/>
+        <pathelement location="${basedir}/../drivers/build/tmp/classes"/>
         <pathelement location="${basedir}/../lib/commons-logging.jar"/>
         <pathelement location="${basedir}/../lib/commons-jexl.jar"/>
         <pathelement location="${basedir}/../lib/h2.jar"/>
