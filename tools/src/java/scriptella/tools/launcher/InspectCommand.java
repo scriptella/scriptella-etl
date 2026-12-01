@@ -88,7 +88,7 @@ final class InspectCommand {
 
         PortableSchema schema;
         try {
-            schema = inspect(options.endpoint(), options.includes(), options.excludes());
+            schema = inspect(options.endpoint(), options.includes(), options.excludes()).schema();
         } catch (InspectionFailure e) {
             err.println(e.getMessage());
             return ErrorCode.FAILED;
@@ -125,7 +125,7 @@ final class InspectCommand {
         }
     }
 
-    static PortableSchema inspect(Endpoint endpoint, Set<String> includes, Set<String> excludes)
+    static JdbcSchemaInspector.Inspection inspect(Endpoint endpoint, Set<String> includes, Set<String> excludes)
             throws InspectionFailure {
         try {
             Driver driver = findDriver(endpoint.url(), endpoint.protocol());
@@ -137,7 +137,7 @@ final class InspectCommand {
                 try {
                     String catalog = endpoint.catalog() == null ? connection.getCatalog() : endpoint.catalog();
                     String namespace = endpoint.schema() == null ? currentSchema(connection) : endpoint.schema();
-                    return JdbcSchemaInspector.inspect(connection, catalog, namespace, includes, excludes);
+                    return JdbcSchemaInspector.inspectWithProduct(connection, catalog, namespace, includes, excludes);
                 } catch (SQLException | RuntimeException e) {
                     throw new InspectionFailure(
                             "Unable to inspect JDBC metadata. Check schema scope and metadata permissions.");

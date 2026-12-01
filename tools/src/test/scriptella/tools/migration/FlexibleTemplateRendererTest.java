@@ -39,9 +39,9 @@ public class FlexibleTemplateRendererTest extends TestCase {
              var target = DriverManager.getConnection(targetUrl, "sa", "");
              var sourceSql = source.createStatement();
              var targetSql = target.createStatement()) {
-            sourceSql.execute("CREATE TABLE z_parent (id INT, c1 INT)");
+            sourceSql.execute("CREATE TABLE \"z parent & \"\"old\"\"\" (id INT, c1 INT)");
             sourceSql.execute("CREATE TABLE a_child (id INT, parent_id INT)");
-            sourceSql.execute("INSERT INTO z_parent VALUES (23, 99)");
+            sourceSql.execute("INSERT INTO \"z parent & \"\"old\"\"\" VALUES (23, 99)");
             sourceSql.execute("INSERT INTO a_child VALUES (7, 23)");
             targetSql.execute("CREATE TABLE z_parent (id INT PRIMARY KEY, payload INT)");
             targetSql.execute("CREATE TABLE a_child (id INT PRIMARY KEY, parent_id INT REFERENCES z_parent(id))");
@@ -63,9 +63,10 @@ public class FlexibleTemplateRendererTest extends TestCase {
             var parent = output.steps().get(0);
             var child = output.steps().get(1);
 
-            assertEquals(List.of("001.etl.xml", "002.etl.xml"),
+            assertEquals(List.of("001-z_parent_old_.etl.xml", "002-a_child.etl.xml"),
                     output.steps().stream().map(Step::fileName).toList());
             assertEquals(targetParent.name(), parent.load().target());
+            assertTrue(parent.template().xml().contains("Step 001 already completed: z parent &amp; \\\"old\\\""));
             assertEquals(targetChild.name(), child.load().target());
             assertTrue(parent.template().xml().contains("Review &lt;source&gt; &amp; &lt;target&gt;."));
             assertTrue(parent.template().xml().contains("\"ID\" AS c2, \"C1\" AS c3"));
@@ -75,8 +76,10 @@ public class FlexibleTemplateRendererTest extends TestCase {
             var withoutParent = DependencyPlanner.targetAware(targetSchema, Map.of(sourceChild.name(), targetChild.name()));
             var renumbered = render(Dialect.GENERIC, Dialect.GENERIC, withoutParent, mapping, List.of(), progress)
                     .steps().get(0);
-            assertEquals("001.etl.xml", renumbered.fileName());
+            assertEquals("001-a_child.etl.xml", renumbered.fileName());
             assertEquals(child.stepId(), renumbered.stepId());
+            assertTrue(child.template().xml().contains("Step 002: A_CHILD."));
+            assertTrue(renumbered.template().xml().contains("Step 001: A_CHILD."));
 
             execute(parent, sourceUrl, targetUrl);
             assertEquals(99, scalar(targetSql, "SELECT payload FROM z_parent WHERE id = 23"));
@@ -121,6 +124,7 @@ public class FlexibleTemplateRendererTest extends TestCase {
         assertTrue(output.setupSql().contains("CREATE TABLE `logs`.`progress & log`"));
         assertTrue(output.setupSql().endsWith(") ENGINE=InnoDB;\n"));
         String xml = output.steps().get(0).template().xml();
+        assertTrue(xml.contains("PostgreSQL to MariaDB migration."));
         assertTrue(xml.contains("SELECT `step_id` FROM `logs`.`progress &amp; log`"));
         assertTrue(xml.contains("INSERT INTO `logs`.`progress &amp; log`"));
         assertTrue(xml.contains("INSERT INTO `shop`.`items` (`id`)"));

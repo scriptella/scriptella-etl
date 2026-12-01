@@ -34,9 +34,12 @@ import java.lang.management.ManagementFactory;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.nio.file.Files;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.sql.DriverManager;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -147,6 +150,7 @@ public class EtlLauncherTest extends DBTestCase {
             assertEquals(launcher.errText(), EtlLauncher.ErrorCode.OK, result);
             String xml = Files.readString(output);
             assertTrue(launcher.outText().contains("Included 2 table(s), omitted 4 of 6"));
+            assertTrue(xml.contains("H2 to H2 migration.\n        Review the SQL and target constraints"));
             for (String review : List.of("no matching target table", "requires an unambiguous mapped source value",
                     "ambiguous case-insensitive target match", "Identifier requires manual SQL rendering",
                     "Case-insensitive table match", "Case-insensitive column match", "Included table not found",
@@ -207,6 +211,108 @@ public class EtlLauncherTest extends DBTestCase {
         } finally {
             Files.deleteIfExists(output);
             Files.deleteIfExists(directory);
+        }
+    }
+
+    public void testCreateFlexibleMigrationSharesPropertiesAndPreservesProgress() throws Exception {
+        String sourceUrl = "jdbc:h2:mem:launcher_flexible_source";
+        String targetUrl = "jdbc:h2:mem:launcher_flexible_target";
+        var root = Files.createTempDirectory("scriptella-flexible");
+        var output = root.resolve("migration with spaces");
+        var subset = root.resolve("child only");
+        try (var source = DriverManager.getConnection(sourceUrl, "fixture_user", "fixture_password");
+             var target = DriverManager.getConnection(targetUrl, "sa", "");
+             var from = source.createStatement();
+             var to = target.createStatement()) {
+            from.execute("CREATE TABLE Z_PARENT (ID INT)");
+            from.execute("CREATE TABLE A_CHILD (PARENT_ID INT)");
+            from.execute("INSERT INTO Z_PARENT VALUES (41)");
+            from.execute("INSERT INTO A_CHILD VALUES (41)");
+            to.execute("CREATE TABLE Z_PARENT (ID INT PRIMARY KEY)");
+            to.execute("CREATE TABLE A_CHILD (PARENT_ID INT REFERENCES Z_PARENT(ID))");
+            to.execute("CREATE SCHEMA CONTROL");
+            List<String> args = List.of("create-migration", "--mode", "flexible",
+                    "--source", sourceUrl + ";PASSWORD=fixture_password", "--source-user", "fixture_user",
+                    "--target", targetUrl, "--target-user", "sa", "--progress-schema", "CONTROL",
+                    "--progress-table", "steps", "--migration-id", "cutover");
+            var launcher = new CapturingLauncher();
+            var full = new ArrayList<>(args);
+            full.addAll(List.of("--output", output.toString()));
+            assertEquals(EtlLauncher.ErrorCode.OK, launcher.launch(full.toArray(String[]::new)));
+            assertTrue(launcher.outText().contains("Migration ID: cutover"));
+            try (var files = Files.list(output)) {
+                assertEquals(List.of("001-z_parent.etl.xml", "002-a_child.etl.xml", "README.md", "migration.properties",
+                        "run-migration.sh", "setup-progress.sql"),
+                        files.map(file -> file.getFileName().toString()).sorted().toList());
+            }
+            String parent = Files.readString(output.resolve("001-z_parent.etl.xml"));
+            String child = Files.readString(output.resolve("002-a_child.etl.xml"));
+            assertTrue(child.contains("H2 to H2 migration.\n        Step 002: A_CHILD."));
+            assertTrue(child.contains("Step 002 already completed: A_CHILD"));
+            String runner = Files.readString(output.resolve("run-migration.sh"));
+            assertTrue(runner.contains("for step in 001-z_parent.etl.xml 002-a_child.etl.xml"));
+            String readme = Files.readString(output.resolve("README.md"));
+            assertTrue(readme.contains("| `001-z_parent.etl.xml` |"));
+            assertTrue(readme.contains("| `002-a_child.etl.xml` |"));
+            assertTrue(parent.contains("INSERT INTO \"PUBLIC\".\"Z_PARENT\""));
+            assertTrue(child.contains("INSERT INTO \"PUBLIC\".\"A_CHILD\""));
+            assertTrue(parent.contains("<include href=\"migration.properties\"/>"));
+            assertTrue(child.contains("<include href=\"migration.properties\"/>"));
+            assertEquals(EtlLauncher.ErrorCode.FAILED, launcher.launch(full.toArray(String[]::new)));
+            assertEquals(child, Files.readString(output.resolve("002-a_child.etl.xml")));
+
+            String properties = """
+                    source.driver=org.h2.Driver
+                    source.url=%s
+                    source.user=fixture_user
+                    source.password=fixture_password
+                    target.driver=org.h2.Driver
+                    target.url=%s
+                    target.user=sa
+                    target.password=
+                    """.formatted(sourceUrl, targetUrl);
+            var propertiesFile = output.resolve("migration.properties");
+            if (Files.getFileStore(output).supportsFileAttributeView(PosixFileAttributeView.class)) {
+                assertEquals(PosixFilePermissions.fromString("rw-------"), Files.getPosixFilePermissions(propertiesFile));
+            }
+            String blank = Files.readString(propertiesFile);
+            for (String secret : List.of(sourceUrl, targetUrl, "fixture_user", "fixture_password")) {
+                assertFalse(parent.contains(secret));
+                assertFalse(child.contains(secret));
+                assertFalse(blank.contains(secret));
+            }
+            assertTrue(blank.contains("source.password=\n"));
+            Files.writeString(propertiesFile, properties);
+            to.execute(Files.readString(output.resolve("setup-progress.sql")));
+            EtlExecutor.newExecutor(output.resolve("001-z_parent.etl.xml").toUri().toURL()).execute();
+            EtlExecutor.newExecutor(output.resolve("002-a_child.etl.xml").toUri().toURL()).execute();
+            try (var rows = to.executeQuery("SELECT PARENT_ID FROM A_CHILD")) {
+                assertTrue(rows.next());
+                assertEquals(41, rows.getInt(1));
+                assertFalse(rows.next());
+            }
+
+            var partial = new ArrayList<>(args);
+            partial.addAll(List.of("--include", "A_CHILD", "--output", subset.toString()));
+            launcher.reset();
+            assertEquals(EtlLauncher.ErrorCode.OK, launcher.launch(partial.toArray(String[]::new)));
+            assertTrue(launcher.errText().contains("references excluded parent"));
+            Files.writeString(subset.resolve("migration.properties"), properties.replace(sourceUrl, "jdbc:unavailable:"));
+            EtlExecutor.newExecutor(subset.resolve("001-a_child.etl.xml").toUri().toURL()).execute();
+            try (var rows = to.executeQuery("SELECT COUNT(*) FROM A_CHILD")) {
+                assertTrue(rows.next());
+                assertEquals(1, rows.getInt(1));
+            }
+            try (var rows = to.executeQuery("SELECT COUNT(*) FROM CONTROL.\"steps\" WHERE \"migration_id\" = 'cutover'")) {
+                assertTrue(rows.next());
+                assertEquals(2, rows.getInt(1));
+            }
+        } finally {
+            try (var paths = Files.walk(root)) {
+                for (var path : paths.sorted(Comparator.reverseOrder()).toList()) {
+                    Files.deleteIfExists(path);
+                }
+            }
         }
     }
 

@@ -25,7 +25,10 @@ final class JdbcTypes {
     }
 
     static Dialect dialect(String product) {
-        return switch (product.toLowerCase(Locale.ROOT)) {
+        if (product == null) {
+            return Dialect.GENERIC;
+        }
+        return switch (product.strip().toLowerCase(Locale.ROOT)) {
             case "postgresql" -> Dialect.POSTGRESQL;
             case "mariadb" -> Dialect.MARIADB;
             case "mysql" -> Dialect.MYSQL;

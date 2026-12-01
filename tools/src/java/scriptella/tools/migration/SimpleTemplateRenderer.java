@@ -53,12 +53,18 @@ public final class SimpleTemplateRenderer {
      */
     public static Template render(Dialect source, Dialect target, DependencyPlanner.Plan plan,
                                   Map<TableName, List<ColumnMapping>> mappings, List<String> reviewNotes) {
+        return render(source, target, plan, mappings, reviewNotes, migrationTitle(source, target, null, null));
+    }
+
+    public static Template render(Dialect source, Dialect target, DependencyPlanner.Plan plan,
+                                  Map<TableName, List<ColumnMapping>> mappings, List<String> reviewNotes,
+                                  String migrationTitle) {
         List<String> diagnostics = reviewPlan(source, target, plan, reviewNotes);
         StringBuilder steps = new StringBuilder();
         for (DependencyPlanner.Load load : plan.loads()) {
             appendLoad(steps, source, target, load, mappings, diagnostics);
         }
-        return template(steps, diagnostics, false);
+        return template(steps, diagnostics, false, null, migrationTitle + ".");
     }
 
     static List<String> reviewPlan(Dialect source, Dialect target, DependencyPlanner.Plan plan,
@@ -84,21 +90,48 @@ public final class SimpleTemplateRenderer {
         return diagnostics;
     }
 
-    static Template template(CharSequence steps, List<String> diagnostics, boolean flexible) {
+    public static String migrationTitle(Dialect source, Dialect target, String sourceProduct, String targetProduct) {
+        return databaseName(source, sourceProduct) + " to " + databaseName(target, targetProduct) + " migration";
+    }
+
+    private static String databaseName(Dialect dialect, String product) {
+        return switch (dialect) {
+            case POSTGRESQL -> "PostgreSQL";
+            case MARIADB -> "MariaDB";
+            case MYSQL -> "MySQL";
+            case GENERIC -> product == null || product.isBlank() ? "JDBC database" : product.strip().replaceAll("\\s+", " ");
+        };
+    }
+
+    static Template template(CharSequence steps, List<String> diagnostics, boolean flexible,
+                             String propertiesFile, String description) {
         StringBuilder xml = new StringBuilder("""
                 <?xml version="1.0" encoding="UTF-8"?>
                 <!DOCTYPE etl SYSTEM "http://scriptella.org/dtd/etl.dtd">
                 <etl>
                     <description>
-                        Set source.driver, source.url, source.user, source.password and the corresponding target properties externally.
-                        Use empty user or password values when appropriate. Review the SQL and target constraints before execution.
-                """);
+                        %s
+                        Review the SQL and target constraints before execution.
+                """.formatted(xmlText(description).replace("\n", "\n        ")));
+        if (propertiesFile == null) {
+            xml.append("""
+                            Set source.driver, source.url, source.user, source.password and the corresponding target properties externally.
+                            Use empty user or password values when appropriate.
+                    """);
+        }
         for (String diagnostic : diagnostics) {
             xml.append("        Review: ").append(xmlText(diagnostic)).append('\n');
         }
         xml.append("""
                     </description>
                 """);
+        if (propertiesFile != null) {
+            xml.append("""
+                        <properties>
+                            <include href="%s"/>
+                        </properties>
+                    """.formatted(propertiesFile));
+        }
         if (flexible) {
             xml.append("    <connection id=\"migration-control\" driver=\"jexl\"/>\n");
         }

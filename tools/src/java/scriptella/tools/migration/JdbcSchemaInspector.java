@@ -37,12 +37,14 @@ public final class JdbcSchemaInspector {
 
     private final DatabaseMetaData metadata;
     private final Dialect dialect;
+    private final String productName;
     private final String escape;
     private final List<String> diagnostics = new ArrayList<>();
 
     private JdbcSchemaInspector(DatabaseMetaData metadata) throws SQLException {
         this.metadata = metadata;
-        this.dialect = JdbcTypes.dialect(metadata.getDatabaseProductName());
+        this.productName = metadata.getDatabaseProductName();
+        this.dialect = JdbcTypes.dialect(productName);
         this.escape = metadata.getSearchStringEscape();
     }
 
@@ -53,9 +55,19 @@ public final class JdbcSchemaInspector {
      */
     public static PortableSchema inspect(Connection connection, String catalog, String schema,
                                          Set<String> includes, Set<String> excludes) throws SQLException {
+        return inspectWithProduct(connection, catalog, schema, includes, excludes).schema();
+    }
+
+    /** The JDBC product name is available to generation without being part of the portable schema. */
+    public record Inspection(PortableSchema schema, String productName) {
+    }
+
+    public static Inspection inspectWithProduct(Connection connection, String catalog, String schema,
+                                                Set<String> includes, Set<String> excludes) throws SQLException {
         Set<String> included = tableFilter(includes);
         Set<String> excluded = tableFilter(excludes);
-        return new JdbcSchemaInspector(connection.getMetaData()).inspect(catalog, schema, included, excluded);
+        var inspector = new JdbcSchemaInspector(connection.getMetaData());
+        return new Inspection(inspector.inspect(catalog, schema, included, excluded), inspector.productName);
     }
 
     private static Set<String> tableFilter(Set<String> names) {

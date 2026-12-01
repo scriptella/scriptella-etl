@@ -66,6 +66,13 @@ public final class FlexibleTemplateRenderer {
     public static Templates render(Dialect source, Dialect target, DependencyPlanner.Plan plan,
                                    Map<TableName, List<ColumnMapping>> mappings, List<String> reviewNotes,
                                    Progress progress) {
+        return render(source, target, plan, mappings, reviewNotes, progress, null,
+                migrationTitle(source, target, null, null));
+    }
+
+    static Templates render(Dialect source, Dialect target, DependencyPlanner.Plan plan,
+                            Map<TableName, List<ColumnMapping>> mappings, List<String> reviewNotes,
+                            Progress progress, String propertiesFile, String migrationTitle) {
         List<String> sharedNotes = reviewPlan(source, target, plan, reviewNotes);
         validateProgressLocation(target, plan, progress.table());
         String progressTable = tableSql(target, progress.table());
@@ -84,10 +91,13 @@ public final class FlexibleTemplateRenderer {
                 + "Keep the business inserts and completion record in the same target transaction.");
         sharedNotes.add("Use one runner at a time for migration " + progress.migrationId() + ".");
         int width = Math.max(3, Integer.toString(plan.loads().size()).length());
-        String filePattern = "%0" + width + "d.etl.xml";
+        String numberPattern = "%0" + width + "d";
         List<Step> steps = new ArrayList<>(plan.loads().size());
         for (DependencyPlanner.Load load : plan.loads()) {
-            String fileName = String.format(Locale.ROOT, filePattern, steps.size() + 1);
+            String sourceName = load.source().name();
+            String stepNumber = String.format(Locale.ROOT, numberPattern, steps.size() + 1);
+            String fileName = stepNumber + "-" + fileTableName(sourceName) + ".etl.xml";
+            String completionTable = xmlText(sourceName.replace("\\", "\\\\").replace("\"", "\\\""));
             String step = stepId(load);
             String migrationValue = "'" + progress.migrationId() + "'";
             String stepValue = "'" + step + "'";
@@ -100,10 +110,10 @@ public final class FlexibleTemplateRenderer {
                     <query connection-id="target">
                         %s
                         <script connection-id="migration-control">
-                            etl.exit("Step already completed");
+                            etl.exit("Step %s already completed: %s");
                         </script>
                     </query>
-                """.formatted(xmlText(check)));
+                """.formatted(xmlText(check), stepNumber, completionTable));
             List<String> diagnostics = new ArrayList<>(sharedNotes);
             appendLoad(elements, source, target, load, mappings, diagnostics);
             elements.append("""
@@ -112,9 +122,16 @@ public final class FlexibleTemplateRenderer {
                         %s
                     </script>
                 """.formatted(xmlText(complete)));
-            steps.add(new Step(fileName, step, load, template(elements, diagnostics, true)));
+            String description = migrationTitle + ".\nStep " + stepNumber + ": " + sourceName + ".";
+            steps.add(new Step(fileName, step, load, template(elements, diagnostics, true, propertiesFile, description)));
         }
         return new Templates(setup, steps);
+    }
+
+    private static String fileTableName(String name) {
+        String safeName = name.replaceAll("[^A-Za-z0-9_-]+", "_").toLowerCase(Locale.ROOT);
+        // Leave room for the sequence number and extension in a filesystem path component.
+        return safeName.substring(0, Math.min(safeName.length(), 80));
     }
 
     private static void validateProgressLocation(Dialect target, DependencyPlanner.Plan plan, TableName progress) {
