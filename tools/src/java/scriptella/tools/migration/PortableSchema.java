@@ -15,6 +15,7 @@
  */
 package scriptella.tools.migration;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 
@@ -31,6 +32,11 @@ public record PortableSchema(Dialect dialect, List<Table> tables, List<String> d
     }
 
     public record TableName(String catalog, String schema, String name) {
+        static final Comparator<TableName> ORDER = Comparator
+                .comparing(TableName::catalog, Comparator.nullsFirst(Comparator.naturalOrder()))
+                .thenComparing(TableName::schema, Comparator.nullsFirst(Comparator.naturalOrder()))
+                .thenComparing(TableName::name);
+
         public TableName {
             Objects.requireNonNull(name);
         }

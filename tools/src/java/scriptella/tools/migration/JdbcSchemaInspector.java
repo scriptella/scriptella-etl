@@ -34,8 +34,6 @@ import static scriptella.tools.migration.PortableSchema.*;
 public final class JdbcSchemaInspector {
     private static final Comparator<String> NAMES = Comparator.nullsFirst(Comparator.naturalOrder());
     private static final Comparator<Integer> ORDINALS = Comparator.nullsLast(Comparator.naturalOrder());
-    private static final Comparator<TableName> TABLE_NAMES = Comparator.comparing(TableName::catalog, NAMES)
-            .thenComparing(TableName::schema, NAMES).thenComparing(TableName::name);
 
     private final DatabaseMetaData metadata;
     private final Dialect dialect;
@@ -70,7 +68,7 @@ public final class JdbcSchemaInspector {
 
     private PortableSchema inspect(String catalog, String schema, Set<String> includes, Set<String> excludes)
             throws SQLException {
-        Set<TableName> selected = new TreeSet<>(TABLE_NAMES);
+        Set<TableName> selected = new TreeSet<>(TableName.ORDER);
         try (ResultSet rows = metadata.getTables(catalog, pattern(schema), null,
                 new String[]{"TABLE", "BASE TABLE", "PARTITIONED TABLE"})) {
             while (rows.next()) {
@@ -251,7 +249,7 @@ public final class JdbcSchemaInspector {
                     ambiguous ? null : rows.get(0).updateRule(), ambiguous ? null : rows.get(0).deleteRule(),
                     ambiguous ? null : rows.get(0).deferrability(), ambiguous));
         }
-        keys.sort(Comparator.comparing(ForeignKey::target, TABLE_NAMES).thenComparing(ForeignKey::name, NAMES));
+        keys.sort(Comparator.comparing(ForeignKey::target, TableName.ORDER).thenComparing(ForeignKey::name, NAMES));
         return keys;
     }
 
