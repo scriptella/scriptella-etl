@@ -18,6 +18,7 @@ package scriptella.tools.launcher;
 import scriptella.DBTestCase;
 import scriptella.core.SystemException;
 import scriptella.execution.EtlExecutorException;
+import scriptella.tools.migration.PortableSchemaJson;
 import scriptella.tools.template.TemplateManagerTest;
 import scriptella.util.IOUtils;
 
@@ -31,6 +32,8 @@ import java.io.PrintStream;
 import java.lang.management.ManagementFactory;
 import java.net.MalformedURLException;
 import java.net.URL;
+import java.nio.file.Files;
+import java.sql.DriverManager;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -43,6 +46,56 @@ import java.util.concurrent.Callable;
  * @version 1.0
  */
 public class EtlLauncherTest extends DBTestCase {
+
+    public void testInspectCommandExportsSelectedH2Metadata() throws Exception {
+        String url = "jdbc:h2:mem:launcher_inspect";
+        var directory = Files.createTempDirectory("scriptella-inspect");
+        var output = directory.resolve("schema.json");
+        try (var connection = DriverManager.getConnection(url, "fixture_user", "fixture_password");
+             var statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE \"--order_%\" (id INTEGER PRIMARY KEY)");
+            statement.execute("CREATE TABLE ignored (id INTEGER)");
+            var launcher = new CapturingLauncher();
+            // H2 requires the same credentials on each connection. Use a URL parameter for this fixture only.
+            assertEquals(EtlLauncher.ErrorCode.OK, launcher.launch(new String[]{"inspect",
+                    "--url", url + ";PASSWORD=fixture_password", "--user", "fixture_user",
+                    "--include=--order_%", "--output", output.toString()}));
+            assertEquals("", launcher.errText());
+            String json = Files.readString(output);
+            assertFalse(json.contains(url));
+            assertFalse(json.contains("fixture_user"));
+            assertFalse(json.contains("fixture_password"));
+            try (var input = Files.newInputStream(output)) {
+                var snapshot = PortableSchemaJson.read(input);
+                assertEquals(1, snapshot.tables().size());
+                assertEquals("--order_%", snapshot.tables().get(0).name().name());
+            }
+        } finally {
+            Files.deleteIfExists(output);
+            Files.deleteIfExists(directory);
+        }
+    }
+
+    public void testInspectPreservesExistingOutput() throws Exception {
+        var output = Files.createTempFile("scriptella-inspect-existing", ".json");
+        try {
+            Files.writeString(output, "customized schema");
+            var launcher = new CapturingLauncher();
+            assertEquals(EtlLauncher.ErrorCode.FAILED, launcher.launch(new String[]{"inspect",
+                    "--url", "jdbc:h2:mem:launcher_inspect_existing", "--output", output.toString()}));
+            assertTrue(launcher.errText().contains("destination already exists"));
+            assertEquals("customized schema", Files.readString(output));
+        } finally {
+            Files.deleteIfExists(output);
+        }
+    }
+
+    public void testInspectRejectsOptionLikeOutputValue() {
+        var launcher = new CapturingLauncher();
+        assertEquals(EtlLauncher.ErrorCode.UNRECOGNIZED_OPTION, launcher.launch(new String[]{"inspect",
+                "--url", "jdbc:h2:mem:launcher_inspect", "--output", "--unknown"}));
+        assertTrue(launcher.errText().contains("Missing value for --output"));
+    }
 
     public void testLaunch() {
         final List<String> files = new ArrayList<String>();

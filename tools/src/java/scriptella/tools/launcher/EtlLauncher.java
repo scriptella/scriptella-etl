@@ -160,6 +160,9 @@ public class EtlLauncher {
      * @see System#exit(int)
      */
     ErrorCode launch(String[] args) {
+        if (args.length > 0 && "inspect".equals(args[0])) {
+            return InspectCommand.run(Arrays.copyOfRange(args, 1, args.length), getOut(), getErr());
+        }
         reportFile = null;
         progressIntervalMillis = 0;
         labelProgress = false;
@@ -554,6 +557,8 @@ public class EtlLauncher {
         out.println("  java -jar scriptella.jar [options] [<etl-file>...]");
         out.println("  scriptella.sh execute-sql --url jdbc:... [options] file.sql");
         out.println("  scriptella.sh execute-sql --help");
+        out.println("  scriptella.sh inspect --url jdbc:... --output schema.json [options]");
+        out.println("  scriptella.sh inspect --help");
         out.println();
         out.println("If no ETL file is specified, Scriptella runs etl.xml from the current directory.");
         out.println();
@@ -767,6 +772,10 @@ public class EtlLauncher {
     }
 
     public static void main(final String args[]) {
+        if (args.length > 0 && "inspect".equals(args[0])) {
+            System.exit(InspectCommand.runStandalone(Arrays.copyOfRange(args, 1, args.length)).getErrorCode());
+            return;
+        }
         EtlLauncher launcher = new EtlLauncher();
         System.exit(launcher.launch(args).getErrorCode());
     }
