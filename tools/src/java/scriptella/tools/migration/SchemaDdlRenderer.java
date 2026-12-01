@@ -44,13 +44,14 @@ public final class SchemaDdlRenderer {
 
     public static Ddl render(PortableSchema schema, Dialect target) {
         if (target == null) {
-            throw new IllegalArgumentException("Choose --dialect postgresql, mariadb, or h2 for this source.");
+            throw new IllegalArgumentException("Choose --dialect postgresql, mariadb, h2, or oracle for this source.");
         }
         DdlDialect renderer = switch (target) {
             case POSTGRESQL -> new PostgreSqlDdlDialect();
             case MARIADB -> new MariaDbDdlDialect();
             case H2 -> new H2DdlDialect();
-            default -> throw new IllegalArgumentException("Choose --dialect postgresql, mariadb, or h2 for this source.");
+            case ORACLE -> new OracleDdlDialect();
+            default -> throw new IllegalArgumentException("Choose --dialect postgresql, mariadb, h2, or oracle for this source.");
         };
         if (schema.tables().isEmpty()) {
             throw new IllegalArgumentException("No tables selected.");
@@ -163,6 +164,10 @@ public final class SchemaDdlRenderer {
         if (source == Dialect.POSTGRESQL && column.type().family() == Family.CHARACTER) {
             expression = expression.replaceFirst("::(?:character varying|character|text)$", "");
         }
+        if (source == Dialect.POSTGRESQL && target instanceof OracleDdlDialect
+                && column.type().family() == Family.DECIMAL) {
+            expression = expression.replaceFirst("^'([+-]?[0-9]+(?:\\.[0-9]+)?)'::numeric$", "$1");
+        }
         return switch (column.type().family()) {
             case BOOLEAN -> {
                 if (expression.matches("(?i:true|false)")) {
@@ -241,8 +246,8 @@ public final class SchemaDdlRenderer {
         // Let the target assign constraint names, which have different uniqueness scopes.
         body.append("ALTER TABLE ").append(target.quote(table.name().name())).append(" ADD FOREIGN KEY (")
                 .append(identifiers(from)).append(") REFERENCES ").append(target.quote(parent.name().name()))
-                .append(" (").append(identifiers(to)).append(") ON UPDATE ").append(update)
-                .append(" ON DELETE ").append(delete).append(deferred).append(";\n");
+                .append(" (").append(identifiers(to)).append(')').append(target.foreignKeyActions(update, delete))
+                .append(deferred).append(";\n");
     }
 
     private static boolean hasNonNullableKeyColumn(Table table, Set<String> columns) {

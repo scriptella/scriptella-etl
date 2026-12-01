@@ -103,6 +103,7 @@ public final class SimpleTemplateRenderer {
             case MARIADB -> "MariaDB";
             case MYSQL -> "MySQL";
             case H2 -> "H2";
+            case ORACLE -> "Oracle";
             case GENERIC -> product == null || product.isBlank() ? "JDBC database" : product.strip().replaceAll("\\s+", " ");
         };
     }

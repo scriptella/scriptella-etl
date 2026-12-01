@@ -33,6 +33,7 @@ final class JdbcTypes {
             case "mariadb" -> Dialect.MARIADB;
             case "mysql" -> Dialect.MYSQL;
             case "h2" -> Dialect.H2;
+            case "oracle" -> Dialect.ORACLE;
             default -> Dialect.GENERIC;
         };
     }
@@ -47,8 +48,18 @@ final class JdbcTypes {
         };
         Integer precision = family == Family.DECIMAL && size != null && size > 0 ? size : null;
         Integer scale = family == Family.DECIMAL ? digits : null;
+        if (dialect == Dialect.ORACLE && type.equals("number") && precision == null
+                && (scale == null || scale == -127)) {
+            scale = null;
+        }
+        if (dialect == Dialect.POSTGRESQL && type.equals("numeric") && precision != null
+                && scale != null && scale >= 1048 && scale <= 2047) {
+            // pgjdbc can expose the signed 11-bit NUMERIC typmod scale as unsigned.
+            scale -= 2048;
+        }
         Integer temporalPrecision = switch (family) {
-            case TIME, TIME_WITH_TIME_ZONE, TIMESTAMP, TIMESTAMP_WITH_TIME_ZONE -> digits;
+            case TIMESTAMP -> dialect == Dialect.ORACLE && type.equals("date") ? Integer.valueOf(0) : digits;
+            case TIME, TIME_WITH_TIME_ZONE, TIMESTAMP_WITH_TIME_ZONE -> digits;
             default -> null;
         };
         Boolean unsigned = null;
@@ -77,6 +88,19 @@ final class JdbcTypes {
                     return Family.JSON;
                 case "uuid":
                     return Family.UUID;
+                default:
+                    break;
+            }
+        }
+        if (dialect == Dialect.ORACLE) {
+            switch (type) {
+                case "float":
+                    // Oracle FLOAT is a NUMBER subtype with binary precision and no fixed scale.
+                    return Family.UNKNOWN;
+                case "binary_float", "binary_double":
+                    return Family.FLOATING_POINT;
+                case "date":
+                    return Family.TIMESTAMP;
                 default:
                     break;
             }

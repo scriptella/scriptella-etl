@@ -55,6 +55,41 @@ public class SchemaDdlRendererTest extends TestCase {
         assertTrue(ddl.diagnostics().stream().anyMatch(note -> note.contains("ambiguous metadata")));
     }
 
+    public void testOracleRendersNativeDeleteActionsAndDiagnosesUnsupportedUpdates() {
+        var parent = new TableName(null, "APP", "parent");
+        var child = new TableName(null, "APP", "child");
+        var columns = List.of(new ColumnPair(1, "id", "id"));
+        var noAction = fk("default_actions", parent, "id", false);
+        var cascade = new ForeignKey("cascade_delete", parent, columns, DatabaseMetaData.importedKeyNoAction,
+                DatabaseMetaData.importedKeyCascade, DatabaseMetaData.importedKeyNotDeferrable, false);
+        var unsupported = new ForeignKey("cascade_update", parent, columns, DatabaseMetaData.importedKeyCascade,
+                DatabaseMetaData.importedKeyNoAction, DatabaseMetaData.importedKeyNotDeferrable, false);
+        var childTable = new Table(child, List.of(id()), null, List.of(noAction, cascade, unsupported));
+        var ddl = SchemaDdlRenderer.render(schema(childTable, table(parent)), Dialect.ORACLE);
+        var fkSql = ddl.sql().lines().filter(line -> line.startsWith("ALTER TABLE")).toList();
+        String reference = "ALTER TABLE \"child\" ADD FOREIGN KEY (\"id\") REFERENCES \"parent\" (\"id\")";
+        assertEquals(List.of(reference + " ON DELETE CASCADE;", reference + ";"), fkSql);
+        assertTrue(ddl.diagnostics().stream().anyMatch(note -> note.contains("cascade_update")
+                && note.contains("no ON UPDATE CASCADE")));
+    }
+
+    public void testOracleTargetPreservesUnsignedBigintWidth() {
+        var unsigned = new Column("unsigned_id", 2,
+                JdbcTypes.normalize(Dialect.MARIADB, "BIGINT UNSIGNED", Types.BIGINT, 20, 0),
+                false, null, false, false);
+        var signed = new Column("signed_id", 3,
+                JdbcTypes.normalize(Dialect.MARIADB, "BIGINT", Types.BIGINT, 19, 0),
+                false, null, false, false);
+        var table = new Table(new TableName("app", null, "items"), List.of(id(), unsigned, signed),
+                null, List.of());
+        var ddl = SchemaDdlRenderer.render(new PortableSchema(Dialect.MARIADB, List.of(table), List.of()),
+                Dialect.ORACLE);
+        assertTrue(ddl.sql().contains("\"unsigned_id\" NUMBER(20) NOT NULL"));
+        assertTrue(ddl.sql().contains("\"signed_id\" NUMBER(19) NOT NULL"));
+        assertTrue(ddl.diagnostics().stream().anyMatch(note -> note.contains("column unsigned_id")
+                && note.contains("source unsigned range constraint")));
+    }
+
     private static ForeignKey fk(String name, TableName parent, String column, boolean ambiguous) {
         return new ForeignKey(name, parent, List.of(new ColumnPair(1, column, "id")),
                 DatabaseMetaData.importedKeyNoAction, DatabaseMetaData.importedKeyNoAction,

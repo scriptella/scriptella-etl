@@ -83,6 +83,45 @@ public class JdbcSchemaInspectorTest extends TestCase {
         }
     }
 
+    public void testPostgreSqlNumericScaleSignExtensionPreservesRawMetadata() {
+        var numeric = JdbcTypes.normalize(Dialect.POSTGRESQL, "numeric", Types.NUMERIC, 6, 2046);
+        assertEquals(Integer.valueOf(-2), numeric.scale());
+        assertEquals(Integer.valueOf(2046), numeric.decimalDigits());
+        assertEquals(Integer.valueOf(-2),
+                JdbcTypes.normalize(Dialect.POSTGRESQL, "numeric", Types.NUMERIC, 6, -2).scale());
+        assertEquals(Integer.valueOf(1000),
+                JdbcTypes.normalize(Dialect.POSTGRESQL, "numeric", Types.NUMERIC, 6, 1000).scale());
+        assertEquals(Integer.valueOf(2046),
+                JdbcTypes.normalize(Dialect.GENERIC, "numeric", Types.NUMERIC, 6, 2046).scale());
+    }
+
+    public void testOracleScalarNormalizationPreservesRawJdbcValues() {
+        assertEquals(Dialect.ORACLE, JdbcTypes.dialect("Oracle"));
+        var number = JdbcTypes.normalize(Dialect.ORACLE, "NUMBER", Types.NUMERIC, 0, -127);
+        assertNull(number.precision());
+        assertNull(number.scale());
+        assertEquals(Integer.valueOf(-127), number.decimalDigits());
+        assertEquals(Integer.valueOf(-2),
+                JdbcTypes.normalize(Dialect.ORACLE, "NUMBER", Types.NUMERIC, 6, -2).scale());
+        var date = JdbcTypes.normalize(Dialect.ORACLE, "DATE", Types.TIMESTAMP, 7, null);
+        assertEquals(Family.TIMESTAMP, date.family());
+        assertEquals(Integer.valueOf(0), date.temporalPrecision());
+        var binaryFloat = JdbcTypes.normalize(Dialect.ORACLE, "BINARY_FLOAT", 100, null, null);
+        assertEquals(Family.FLOATING_POINT, binaryFloat.family());
+        assertEquals(Integer.valueOf(100), binaryFloat.jdbcCode());
+        assertEquals(Family.FLOATING_POINT,
+                JdbcTypes.normalize(Dialect.ORACLE, "BINARY_DOUBLE", 101, null, null).family());
+    }
+
+    public void testOracleNumberBasedFloatRequiresManualMapping() {
+        var type = JdbcTypes.normalize(Dialect.ORACLE, "FLOAT", Types.FLOAT, 126, null);
+        assertEquals(Family.UNKNOWN, type.family());
+        assertEquals("FLOAT", type.nativeName());
+        assertEquals(Integer.valueOf(126), type.columnSize());
+        assertEquals(Family.FLOATING_POINT,
+                JdbcTypes.normalize(Dialect.MARIADB, "FLOAT", Types.FLOAT, 12, null).family());
+    }
+
     public void testNormalizationPreservesUnknownsAndNativeEvidence() {
         var bool = JdbcTypes.normalize(Dialect.POSTGRESQL, "bool", Types.BIT, 1, null);
         assertEquals(Family.BOOLEAN, bool.family());

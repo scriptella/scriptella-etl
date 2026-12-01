@@ -51,7 +51,8 @@ final class InspectCommand {
             "postgresql", "org.postgresql.Driver",
             "mariadb", "org.mariadb.jdbc.Driver",
             "mysql", "com.mysql.cj.jdbc.Driver",
-            "h2", "org.h2.Driver");
+            "h2", "org.h2.Driver",
+            "oracle", "oracle.jdbc.OracleDriver");
 
     private InspectCommand() {
     }
@@ -137,6 +138,9 @@ final class InspectCommand {
                 try {
                     String catalog = endpoint.catalog() == null ? connection.getCatalog() : endpoint.catalog();
                     String namespace = endpoint.schema() == null ? currentSchema(connection) : endpoint.schema();
+                    if ("oracle".equals(endpoint.protocol()) && (namespace == null || namespace.isBlank())) {
+                        throw new InspectionFailure("Specify the Oracle schema using its exact JDBC metadata spelling.");
+                    }
                     return JdbcSchemaInspector.inspectWithProduct(connection, catalog, namespace, includes, excludes);
                 } catch (SQLException | RuntimeException e) {
                     throw new InspectionFailure(

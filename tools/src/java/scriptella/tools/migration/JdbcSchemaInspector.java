@@ -235,8 +235,12 @@ public final class JdbcSchemaInspector {
                 ForeignKeyIdentity key = new ForeignKeyIdentity(name == null || name.isEmpty() ? null : name, target);
                 ColumnPair pair = new ColumnPair(integer(rows, "KEY_SEQ"),
                         rows.getString("FKCOLUMN_NAME"), rows.getString("PKCOLUMN_NAME"));
+                Integer updateRule = integer(rows, "UPDATE_RULE");
+                if (updateRule == null && dialect == Dialect.ORACLE) {
+                    updateRule = DatabaseMetaData.importedKeyNoAction;
+                }
                 groups.computeIfAbsent(key, ignored -> new ArrayList<>()).add(new ForeignKeyRow(pair,
-                        integer(rows, "UPDATE_RULE"), integer(rows, "DELETE_RULE"), integer(rows, "DEFERRABILITY")));
+                        updateRule, integer(rows, "DELETE_RULE"), integer(rows, "DEFERRABILITY")));
             }
         }
 

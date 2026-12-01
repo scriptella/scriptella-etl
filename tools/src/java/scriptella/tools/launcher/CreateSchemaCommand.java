@@ -38,7 +38,7 @@ final class CreateSchemaCommand {
     static ErrorCode run(String[] arguments, PrintStream out, PrintStream err) {
         if (arguments.length == 1 && Set.of("--help", "-h").contains(arguments[0])) {
             out.println("Usage: scriptella.sh create-schema --source jdbc:... --output schema.sql [options]");
-            out.println("  --dialect postgresql|mariadb|h2  Default: the source dialect, if supported");
+            out.println("  --dialect postgresql|mariadb|h2|oracle  Default: the source dialect, if supported");
             out.println("  --source-user USER, --source-password-env NAME");
             out.println("  --source-catalog NAME, --source-schema NAME  Default: current JDBC catalog and schema");
             out.println("  --include NAME, --exclude NAME  Select exact source table names (repeat for each name)");
@@ -58,9 +58,10 @@ final class CreateSchemaCommand {
                 case "postgresql" -> Dialect.POSTGRESQL;
                 case "mariadb" -> Dialect.MARIADB;
                 case "h2" -> Dialect.H2;
+                case "oracle" -> Dialect.ORACLE;
                 default -> {
                     if (options.values().containsKey("--dialect")) {
-                        throw new InspectCommand.InvalidOption("--dialect must be postgresql, mariadb, or h2");
+                        throw new InspectCommand.InvalidOption("--dialect must be postgresql, mariadb, h2, or oracle");
                     }
                     yield null;
                 }

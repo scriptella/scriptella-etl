@@ -62,6 +62,10 @@ interface DdlDialect {
         return null;
     }
 
+    default String foreignKeyActions(String update, String delete) {
+        return " ON UPDATE " + update + " ON DELETE " + delete;
+    }
+
     static String quote(String name, String delimiter, boolean invalidForTarget) {
         if (invalidForTarget || name.isEmpty() || name.codePoints().anyMatch(cp ->
                 Character.isISOControl(cp) || (cp >= 0xd800 && cp <= 0xdfff))) {
@@ -79,7 +83,7 @@ interface DdlDialect {
     }
 
     static boolean isSinglePrecision(int code, String nativeName) {
-        return code == Types.REAL || nativeName.startsWith("float4") || nativeName.startsWith("float ")
+        return code == Types.REAL || nativeName.equals("binary_float") || nativeName.startsWith("float4") || nativeName.startsWith("float ")
                 || nativeName.equals("float");
     }
 
