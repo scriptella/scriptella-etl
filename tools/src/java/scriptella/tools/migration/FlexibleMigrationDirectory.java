@@ -132,10 +132,12 @@ public final class FlexibleMigrationDirectory {
                 - Review each ETL's SQL and its description, including any omitted loads.
                   Review target constraints and keep the source data stable throughout the migration.
                 - Fill in `%s` beside the ETLs. Use JDBC driver class names and URLs,
-                  plus usernames and passwords where required. The file is created owner-only on POSIX
+                  plus usernames and passwords where required. Use references like `${env.TARGET_PASSWORD}`
+                  for exported passwords. The file is created owner-only on POSIX
                   filesystems. On other filesystems, restrict access using the local file permissions
                   before adding credentials. Make the JDBC drivers available in the Scriptella distribution's `lib/` directory.
-                - Apply `%s` on the target before running any step. Use the same
+                - Apply `%s` on the target before running any step. With Scriptella, use
+                  `execute-sql --no-substitution`. Use the same
                   catalog and schema resolution as the ETL target connection, especially for an
                   unqualified progress table. If the table already exists, verify that it matches
                   the setup DDL and is transactional before reusing it.
@@ -148,11 +150,14 @@ public final class FlexibleMigrationDirectory {
                 for the first step or choose another step whose prerequisites are satisfied.
 
                 After fixing a failure, rerun the same script or invoke the failed ETL directly.
-                Completed steps exit successfully before reading the source. Use the same migration
+                Completed steps exit successfully before reading the source. Each table is one transaction,
+                and retrying an incomplete step replays that entire table. Use the same migration
                 ID, step IDs, target and progress table when continuing. Run at most one script or
                 direct step at a time for this migration ID.
 
-                You can edit individual ETLs for filters, transformations and batching. Use
+                You can edit individual ETLs for filters and transformations. See the
+                [JDBC batching and fetch-size guide](https://scriptella.org/reference/index.html#Performance+and+batching)
+                for tuning. Use
                 transactional target tables. Keep the completion check first and the data inserts
                 and completion write in one target transaction. If you rename or reorder steps,
                 update the runner's file list. The file numbers specify execution order. Progress

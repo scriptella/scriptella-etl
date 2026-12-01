@@ -29,6 +29,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -102,15 +103,30 @@ final class CreateMigrationCommand {
         try {
             var selection = MigrationSelection.select(source, target);
             int included = selection.plan().loads().size();
+            var notes = new ArrayList<>(selection.diagnostics());
+            notes.addAll(sourceInspection.unmatchedIncludes());
             if (included == 0) {
-                selection.diagnostics().forEach(note -> err.println("Review: " + note));
+                notes.forEach(note -> err.println("Review: " + note));
                 err.println("No " + artifact + " written. No selected source table has a usable target mapping.");
                 return ErrorCode.FAILED;
             }
             summary = "Included " + included + " table(s), omitted " + selection.omittedTables()
                     + " of " + source.tables().size() + " selected source table(s).";
-            var notes = new ArrayList<>(selection.diagnostics());
+            if (!sourceInspection.unmatchedIncludes().isEmpty()) {
+                summary += " Unmatched explicit includes: " + sourceInspection.unmatchedIncludes().size() + ".";
+            }
             notes.add(0, summary);
+            var sourceTables = new HashSet<PortableSchema.TableName>();
+            var targetTables = new HashSet<PortableSchema.TableName>();
+            for (var load : selection.plan().loads()) {
+                sourceTables.add(load.source());
+                targetTables.add(load.target());
+            }
+            selection.plan().diagnostics().forEach(note -> targetTables.addAll(note.tables()));
+            sourceInspection.migrationDiagnostics(sourceTables).forEach(note -> notes.add("Source metadata: " + note));
+            if (targetEndpoint != null) {
+                targetInspection.migrationDiagnostics(targetTables).forEach(note -> notes.add("Target metadata: " + note));
+            }
             if (progress == null) {
                 var template = SimpleTemplateRenderer.render(source.dialect(), target.dialect(),
                         selection.plan(), selection.mappings(), notes, migrationTitle);
@@ -198,7 +214,7 @@ final class CreateMigrationCommand {
         out.println("Validated workflows cover PostgreSQL, MariaDB, MySQL, H2 and Oracle (see the migration guide).");
         out.println("Prepare the target schema first (create-schema --help, then execute-sql --help).");
         out.println("Without --target, check and adjust generated target qualifiers before running.");
-        out.println("For simple mode, add this after </description> and before the first <connection>:");
+        out.println("For simple mode, uncomment the properties include in the generated ETL:");
         out.println("  <properties><include href=\"migration.properties\"/></properties>");
         out.println("Beside the ETL, set source.driver, source.url, source.user and source.password");
         out.println("in migration.properties, plus the corresponding target.* keys. Use empty values");
@@ -207,7 +223,8 @@ final class CreateMigrationCommand {
         out.println("Run: scriptella.sh migrate.etl.xml  (simple mode has no resume tracking).");
         out.println("Flexible mode: fill in migration.properties, apply setup-progress.sql and follow");
         out.println("the generated README. Re-run the same directory after a failure to skip completed");
-        out.println("steps. Target writes and completion markers must share a transaction.");
+        out.println("tables and replay the entire incomplete table. Each table's target writes and");
+        out.println("completion marker share a transaction.");
         out.println("Exit: 0 success (artifacts or help, review may remain), 1 generation failure, 3 invalid arguments.");
         out.println("Example:");
         out.println("  scriptella.sh create-migration --source jdbc:h2:./source --source-user sa \\");

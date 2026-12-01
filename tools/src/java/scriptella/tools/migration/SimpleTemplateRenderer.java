@@ -137,6 +137,13 @@ public final class SimpleTemplateRenderer {
                         </properties>
                     """.formatted(propertiesFile));
         }
+        if (propertiesFile == null) {
+            xml.append("""
+                        <!-- Uncomment to load properties from a file beside this ETL.
+                        <properties><include href="migration.properties"/></properties>
+                        -->
+                    """);
+        }
         if (flexible) {
             xml.append("    <connection id=\"migration-control\" driver=\"jexl\"/>\n");
         }
@@ -201,13 +208,18 @@ public final class SimpleTemplateRenderer {
             if (destination.generated() == null || destination.autoIncrement() == null) {
                 diagnostics.add(label + " has incomplete generation metadata. Verify that explicit INSERT is allowed.");
             }
-            if (requiresConversionReview(origin.type(), destination.type())) {
-                diagnostics.add(label + " maps " + typeName(origin.type()) + " to " + typeName(destination.type())
-                        + ". Review JDBC conversion and value ranges.");
-            }
-            if (source == Dialect.H2 && origin.type().family() == Family.TIME
-                    && !Integer.valueOf(0).equals(origin.type().temporalPrecision())) {
-                diagnostics.add(label + " may lose fractional TIME digits during JDBC transfer. Review the projection.");
+            boolean timePair = origin.type().family() == Family.TIME && destination.type().family() == Family.TIME;
+            boolean textTime = timePair && supportsTimeProjection(source, target);
+            if (textTime) {
+                reviewTime(source, target, origin.type(), destination.type(), label, diagnostics);
+            } else {
+                if (requiresConversionReview(origin.type(), destination.type())) {
+                    diagnostics.add(label + " maps " + typeName(origin.type()) + " to " + typeName(destination.type())
+                            + ". Review JDBC conversion and value ranges.");
+                }
+                if (origin.type().family() == Family.TIME) {
+                    diagnostics.add(label + " uses an unverified TIME mapping. Review value ranges and fractional precision.");
+                }
             }
             if (Boolean.FALSE.equals(destination.nullable()) && !Boolean.FALSE.equals(origin.nullable())) {
                 diagnostics.add(label + " requires a value. Verify that the source contains no NULLs.");
@@ -219,15 +231,17 @@ public final class SimpleTemplateRenderer {
                 alias = "c" + nextAlias++;
             } while (sourceNames.contains(alias));
             String projection = quote(source, origin.name(), from + " source column");
-            if ((source == Dialect.MARIADB || source == Dialect.MYSQL) && source == target
-                    && origin.type().family() == Family.TIME && destination.type().family() == Family.TIME
-                    && !Integer.valueOf(0).equals(origin.type().temporalPrecision())) {
-                // JDBC TIME reads through java.sql.Time, which loses fractional digits.
-                projection = "CAST(" + projection + " AS CHAR)";
+            String binding = "?{" + alias + "}";
+            if (textTime) {
+                // Carry the database's TIME representation past the legacy JDBC Time conversion.
+                projection = "CAST(" + projection + " AS " + (usesBackticks(source) ? "CHAR" : "VARCHAR") + ")";
+                if (target == Dialect.POSTGRESQL) {
+                    binding = "CAST(" + binding + " AS TIME)";
+                }
             }
             projections.add(projection + " AS " + alias);
             destinations.add(quote(target, destination.name(), into + " target column"));
-            bindings.add("?{" + alias + "}");
+            bindings.add(binding);
         }
         if (projections.isEmpty()) {
             throw new IllegalArgumentException("No writable mapped columns for " + load.target());
@@ -241,7 +255,35 @@ public final class SimpleTemplateRenderer {
                 .append(")\n        </script>\n    </query>\n");
     }
 
+    private static boolean supportsTimeProjection(Dialect source, Dialect target) {
+        return source == target && (source == Dialect.POSTGRESQL || source == Dialect.H2 || usesBackticks(source))
+                || source == Dialect.POSTGRESQL && usesBackticks(target)
+                || usesBackticks(source) && target == Dialect.POSTGRESQL;
+    }
+
+    private static void reviewTime(Dialect source, Dialect target, ColumnType origin, ColumnType destination,
+                                   String label, List<String> diagnostics) {
+        Integer from = origin.temporalPrecision();
+        Integer to = destination.temporalPrecision();
+        if (from == null || to == null) {
+            diagnostics.add(label + " has unknown TIME precision. Verify that the target retains source fractional digits.");
+        } else if (to < from) {
+            diagnostics.add(label + " has narrower TIME precision (" + to + ") than the source (" + from
+                    + "). Fractional digits may be lost.");
+        }
+        if (usesBackticks(source) && target == Dialect.POSTGRESQL) {
+            diagnostics.add(label + " may contain TIME durations outside PostgreSQL's time-of-day range "
+                    + "(00:00:00 through 24:00:00). Review the source values.");
+        }
+    }
+
     private static boolean requiresConversionReview(ColumnType source, ColumnType target) {
+        if (source.family() == Family.CHARACTER && target.family() == Family.CHARACTER
+                && source.jdbcCode() != null && source.jdbcCode().equals(target.jdbcCode())
+                && source.length() != null && target.length() != null && target.length() >= source.length()) {
+            // Drivers can report different DECIMAL_DIGITS for the same character type.
+            return false;
+        }
         return source.family() == Family.UNKNOWN || source.family() != target.family()
                 || !Objects.equals(source.jdbcCode(), target.jdbcCode())
                 || !Objects.equals(source.columnSize(), target.columnSize())

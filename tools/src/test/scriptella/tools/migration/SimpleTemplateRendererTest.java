@@ -173,6 +173,33 @@ public class SimpleTemplateRendererTest extends TestCase {
         }
     }
 
+    public void testTimeProjectionWithUncertainMetadata() {
+        var source = new TableName(null, "old", "clocks");
+        var target = new TableName(null, "new", "clocks");
+        var plan = new DependencyPlanner.Plan(List.of(new DependencyPlanner.Load(source, target)), List.of());
+        var unknown = new Column("t", 1, JdbcTypes.normalize(Dialect.POSTGRESQL, "time", Types.TIME, null, null),
+                true, null, false, false);
+        var whole = new Column("t", 1, JdbcTypes.normalize(Dialect.POSTGRESQL, "time", Types.TIME, 8, 0),
+                true, null, false, false);
+        var mapping = Map.of(source, List.of(new ColumnMapping(unknown, whole)));
+        var postgres = render(Dialect.POSTGRESQL, Dialect.POSTGRESQL, plan, mapping, List.of());
+        assertTrue(postgres.xml().contains("CAST(\"t\" AS VARCHAR) AS c1"));
+        assertTrue(postgres.xml().contains("CAST(?{c1} AS TIME)"));
+        assertTrue(postgres.diagnostics().stream().anyMatch(note -> note.contains("column t has unknown TIME precision")));
+
+        var generic = render(Dialect.POSTGRESQL, Dialect.GENERIC, plan, mapping, List.of());
+        assertTrue(generic.xml().contains("SELECT \"t\" AS c1"));
+        assertTrue(generic.xml().contains("VALUES (?{c1})"));
+        assertTrue(generic.diagnostics().stream().anyMatch(note -> note.contains("column t uses an unverified TIME mapping")));
+
+        var zoned = new Column("t", 1, JdbcTypes.normalize(Dialect.POSTGRESQL, "timetz", Types.TIME_WITH_TIMEZONE,
+                21, 6), true, null, false, false);
+        var zonedTemplate = render(Dialect.POSTGRESQL, Dialect.POSTGRESQL, plan,
+                Map.of(source, List.of(new ColumnMapping(zoned, zoned))), List.of());
+        assertTrue(zonedTemplate.xml().contains("SELECT \"t\" AS c1"));
+        assertTrue(zonedTemplate.xml().contains("VALUES (?{c1})"));
+    }
+
     private static Table table(PortableSchema schema, String name) {
         return schema.tables().stream().filter(table -> table.name().name().equals(name)).findFirst().orElseThrow();
     }

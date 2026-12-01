@@ -46,10 +46,6 @@ public final class MigrationSelection {
         requireSingleScope(source, "source");
         requireSingleScope(target, "target");
         List<String> notes = new ArrayList<>();
-        source.diagnostics().forEach(note -> notes.add("Source metadata: " + note));
-        if (target != source) {
-            target.diagnostics().forEach(note -> notes.add("Target metadata: " + note));
-        }
 
         var sourceNames = index(source.tables(), table -> table.name().name());
         var targetNames = index(target.tables(), table -> table.name().name());

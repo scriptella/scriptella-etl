@@ -48,7 +48,8 @@ fails if source tables would collide under the target's naming rules.
 Apply the reviewed SQL in the intended target database or schema.
 
 ```sh
-mariadb --protocol=tcp --host=localhost --user=app --password new < schema.sql
+scriptella.sh execute-sql --no-substitution --url jdbc:mariadb://localhost/new \
+  --user app --password '${env.TARGET_PASSWORD}' schema.sql
 ```
 
 ### Generate and run a simple ETL
@@ -66,7 +67,10 @@ matches. It orders usable loads by target dependencies. Review included
 and omitted tables, conversions, required target columns, generated columns,
 cyclic foreign keys and references to tables outside the selection.
 
-Add the properties include between the ETL description and its first
+Unmatched explicit includes appear separately in the generation summary.
+A nonempty usable selection still produces an ETL.
+
+Uncomment the properties include between the ETL description and its first
 connection.
 
 ```xml
@@ -74,18 +78,19 @@ connection.
 ```
 
 Store the connection settings in `migration.properties` beside the ETL.
-Replace the placeholders with local credentials and keep the file out of
-version control. Use empty values for unused usernames or passwords.
+Export `SOURCE_PASSWORD` and `TARGET_PASSWORD` before running and keep
+local credential files out of version control. Use empty values for
+unused usernames or passwords.
 
 ```properties
 source.driver=org.postgresql.Driver
 source.url=jdbc:postgresql://localhost/old
 source.user=app
-source.password=SOURCE_PASSWORD_HERE
+source.password=${env.SOURCE_PASSWORD}
 target.driver=org.mariadb.jdbc.Driver
 target.url=jdbc:mariadb://localhost/new
 target.user=app
-target.password=TARGET_PASSWORD_HERE
+target.password=${env.TARGET_PASSWORD}
 ```
 
 Run `scriptella.sh --progress migrate.etl.xml`, then verify row counts, values
@@ -96,16 +101,26 @@ mode using one source inspection for both endpoints. Before execution,
 configure the real target connection and adjust target qualifiers
 throughout the generated SQL, including flexible-mode progress references.
 For example, a MariaDB INSERT qualified with the old catalog still points
-there even when the target URL selects a new catalog.
+there even when the target URL selects a new catalog. Review the target
+column types and precision, especially when moving the draft to another engine.
+
+For a target rename such as `email` to `contact`, select the source value
+(e.g. `LOWER("email") AS c2`), add the target column to the INSERT list in the
+desired position, and put `?{c2}` in the corresponding VALUES position.
+If a required rename caused the table to be omitted, start with a source-only
+draft and adjust the target qualifier, column list and bindings.
 
 ### Run and recover a flexible migration
 
-For a resumable load into an empty target, use the same endpoint and
-selection options with `--mode flexible --output migration`. The new
+For table-level transactions and recovery in an empty target, use the same
+endpoint and selection options with `--mode flexible --output migration`.
+Retrying an incomplete table replays the whole table. See
+[JDBC batching and fetch-size guidance](batching-performance.md) for tuning. The new
 directory contains numbered ETLs in dependency order, a README, a runner,
 `setup-progress.sql` and a shared `migration.properties` file. Populate the
 properties file and apply the setup SQL to the target before executing any
-step. If reusing a progress table, verify its definition, scope and
+step. Use `execute-sql --no-substitution` when applying the file with
+Scriptella. If reusing a progress table, verify its definition, scope and
 transactional behavior.
 
 Run `sh migration/run-migration.sh` with `scriptella.sh` on PATH or set
@@ -169,7 +184,9 @@ loading and check any special handling for zero IDs. For MySQL-to-PostgreSQL,
 configure automatic ID allocation separately if needed.
 
 Same-engine MySQL retains fractional `DATETIME`, `TIMESTAMP`
-and `TIME` in the tested cases. Align the source and target session time
+and `TIME` in the tested cases. The PostgreSQL/MySQL and PostgreSQL/MariaDB
+lanes also preserve unzoned `TIME` for representable values at sufficient
+destination precision. Align the source and target session time
 zones for `TIMESTAMP` values. MySQL `TIME` durations outside PostgreSQL's
 time-of-day range require a reviewed mapping. Supply target definitions for
 computed columns and review expression defaults and update clauses. ENUM,
@@ -229,8 +246,8 @@ H2 schema generation covers common signed numbers, booleans, sized character
 and binary data, dates and local times and timestamps, nullability, basic
 literal defaults, and primary and foreign keys. Review omitted or uncertain
 mappings. UUID, JSON, arrays, large objects, time-zone types, computed
-expressions and expression defaults need manual handling. Fractional
-`TIME` values need a reviewed ETL projection. H2 compatibility modes and
+expressions and expression defaults need manual handling. Generated
+H2-to-H2 ETLs preserve unzoned `TIME` at sufficient destination precision. H2 compatibility modes and
 cross-engine H2 migrations are outside the validated workflow.
 
 JDBC reports both H2 identity modes as auto-increment. Schema generation emits

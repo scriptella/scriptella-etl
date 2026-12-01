@@ -39,12 +39,15 @@ public final class JdbcSchemaInspector {
     private static final Comparator<String> NAMES = Comparator.nullsFirst(Comparator.naturalOrder());
     private static final Comparator<Integer> ORDINALS = Comparator.nullsLast(Comparator.naturalOrder());
 
+    private static final String DEFAULT_REVIEW = " has a source SQL default requiring review for other dialects";
+
     private final Connection connection;
     private final DatabaseMetaData metadata;
     private final Dialect dialect;
     private final String productName;
     private final String escape;
     private final List<String> diagnostics = new ArrayList<>();
+    private final Map<TableName, List<String>> tableDiagnostics = new LinkedHashMap<>();
 
     private JdbcSchemaInspector(Connection connection) throws SQLException {
         this.connection = connection;
@@ -65,7 +68,16 @@ public final class JdbcSchemaInspector {
     }
 
     /** The JDBC product name is available to generation without being part of the portable schema. */
-    public record Inspection(PortableSchema schema, String productName) {
+    public record Inspection(PortableSchema schema, String productName, List<String> unmatchedIncludes,
+                             Map<TableName, List<String>> tableDiagnostics) {
+        /** Metadata reviews relevant to an ETL load. SQL default translation is a DDL concern. */
+        public List<String> migrationDiagnostics(Set<TableName> relevantTables) {
+            return tableDiagnostics.entrySet().stream().filter(entry -> relevantTables.contains(entry.getKey()))
+                    .flatMap(entry -> entry.getValue().stream())
+                    .filter(note -> !note.endsWith(DEFAULT_REVIEW))
+                    .toList();
+        }
+
     }
 
     public static Inspection inspectWithProduct(Connection connection, String catalog, String schema,
@@ -73,7 +85,7 @@ public final class JdbcSchemaInspector {
         Set<String> included = tableFilter(includes);
         Set<String> excluded = tableFilter(excludes);
         var inspector = new JdbcSchemaInspector(connection);
-        return new Inspection(inspector.inspect(catalog, schema, included, excluded), inspector.productName);
+        return inspector.inspect(catalog, schema, included, excluded);
     }
 
     private static Set<String> tableFilter(Set<String> names) {
@@ -84,7 +96,7 @@ public final class JdbcSchemaInspector {
         return result;
     }
 
-    private PortableSchema inspect(String catalog, String schema, Set<String> includes, Set<String> excludes)
+    private Inspection inspect(String catalog, String schema, Set<String> includes, Set<String> excludes)
             throws SQLException {
         Set<TableName> selected = new TreeSet<>(TableName.ORDER);
         try (ResultSet rows = metadata.getTables(catalog, pattern(schema), null,
@@ -103,12 +115,13 @@ public final class JdbcSchemaInspector {
         for (TableName table : selected) {
             unmatched.remove(table.name());
         }
-        for (String name : unmatched) {
-            diagnostics.add("Included table not found in the selected scope: " + name);
-        }
+        List<String> unmatchedNotes = unmatched.stream()
+                .map(name -> "Included table not found in the selected scope: " + name).toList();
+        diagnostics.addAll(unmatchedNotes);
 
         List<Table> tables = new ArrayList<>();
         for (TableName table : selected) {
+            int firstNote = diagnostics.size();
             List<Column> columns = columns(table);
             PrimaryKey primaryKey = primaryKey(table);
             List<ForeignKey> foreignKeys = foreignKeys(table);
@@ -118,8 +131,12 @@ public final class JdbcSchemaInspector {
                 }
             }
             tables.add(new Table(table, columns, primaryKey, foreignKeys));
+            if (firstNote < diagnostics.size()) {
+                tableDiagnostics.put(table, List.copyOf(diagnostics.subList(firstNote, diagnostics.size())));
+            }
         }
-        return new PortableSchema(dialect, tables, diagnostics);
+        return new Inspection(new PortableSchema(dialect, tables, diagnostics), productName, unmatchedNotes,
+                java.util.Collections.unmodifiableMap(tableDiagnostics));
     }
 
     private boolean isApplicationTable(TableName table) {
@@ -206,7 +223,7 @@ public final class JdbcSchemaInspector {
                 diagnostics.add(label + " has an unmapped JDBC type: " + column.type().nativeName());
             }
             if (column.defaultExpression() != null) {
-                diagnostics.add(label + " has a source SQL default requiring review for other dialects");
+                diagnostics.add(label + DEFAULT_REVIEW);
             }
             if ((dialect == Dialect.MARIADB || dialect == Dialect.MYSQL)
                     && (column.type().family() == Family.BOOLEAN || Integer.valueOf(java.sql.Types.BIT)

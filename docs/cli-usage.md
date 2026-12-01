@@ -95,8 +95,9 @@ invalid arguments. Successful generation can include review diagnostics.
 
 Start with `scriptella.sh --help` and use `scriptella.sh COMMAND --help` for
 examples and related commands. Inspect the source if you need a metadata
-snapshot, generate and review the DDL, apply it with `execute-sql`, generate
-ETL against the prepared target, then configure and run the ETL. Applying
+snapshot, generate and review the DDL, and apply it with
+`execute-sql --no-substitution`. Generate ETL against the prepared target,
+then configure and run it. Applying
 DDL and running the ETL can change the target. Verify the result through a
 fresh connection.
 

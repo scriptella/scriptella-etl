@@ -349,6 +349,7 @@ public class EtlLauncherTest extends DBTestCase {
             assertEquals(launcher.errText(), EtlLauncher.ErrorCode.OK, result);
             String xml = Files.readString(output);
             assertTrue(launcher.outText().contains("Included 2 table(s), omitted 4 of 6"));
+            assertTrue(launcher.outText().contains("Unmatched explicit includes: 1."));
             assertTrue(xml.contains("H2 to H2 migration.\n        Review the SQL and target constraints"));
             for (String review : List.of("no matching target table", "requires an unambiguous mapped source value",
                     "ambiguous case-insensitive target match", "Identifier requires manual SQL rendering",

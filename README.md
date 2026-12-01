@@ -149,6 +149,9 @@ the examples archive built with `ant examples`.
 
 ### First migration
 
+Use the [generated database migration workflow](docs/database-migration.md)
+to inspect the source, generate target DDL and edit the resulting ETL.
+
 The real power comes from nesting a target `<script>` inside a source `<query>`
 to transform or copy each row. For a complete MySQL-to-PostgreSQL example that
 writes directly to a database with JDBC parameter binding, see

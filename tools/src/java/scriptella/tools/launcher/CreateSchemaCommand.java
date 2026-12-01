@@ -49,7 +49,7 @@ final class CreateSchemaCommand {
             out.println("Install the JDBC driver in lib/. Review the SQL and any Review: messages on stderr.");
             out.println("Exit: 0 success (SQL or help, review may remain), 1 generation failure, 3 invalid arguments.");
             out.println("Example: scriptella.sh create-schema --source jdbc:h2:./source --source-user sa --output schema.sql");
-            out.println("Next: use execute-sql --help to apply reviewed DDL, then create-migration --help.");
+            out.println("Next: use execute-sql --no-substitution to apply reviewed DDL, then create-migration --help.");
             return ErrorCode.OK;
         }
         InspectCommand.Arguments options;
