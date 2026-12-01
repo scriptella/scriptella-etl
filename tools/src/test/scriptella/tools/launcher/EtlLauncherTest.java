@@ -17,6 +17,7 @@ package scriptella.tools.launcher;
 
 import scriptella.DBTestCase;
 import scriptella.core.SystemException;
+import scriptella.execution.EtlExecutor;
 import scriptella.execution.EtlExecutorException;
 import scriptella.tools.migration.PortableSchemaJson;
 import scriptella.tools.template.TemplateManagerTest;
@@ -37,6 +38,7 @@ import java.sql.DriverManager;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Callable;
 
 /**
@@ -95,6 +97,117 @@ public class EtlLauncherTest extends DBTestCase {
         assertEquals(EtlLauncher.ErrorCode.UNRECOGNIZED_OPTION, launcher.launch(new String[]{"inspect",
                 "--url", "jdbc:h2:mem:launcher_inspect", "--output", "--unknown"}));
         assertTrue(launcher.errText().contains("Missing value for --output"));
+    }
+
+    public void testCreateMigrationSelectsAndExecutesLiveMappings() throws Exception {
+        String sourceUrl = "jdbc:h2:mem:launcher_migration_source";
+        String targetUrl = "jdbc:h2:mem:launcher_migration_target";
+        var directory = Files.createTempDirectory("scriptella-create-migration");
+        var output = directory.resolve("migrate.etl.xml");
+        try (var source = DriverManager.getConnection(sourceUrl, "fixture_user", "fixture_password");
+             var target = DriverManager.getConnection(targetUrl, "sa", "");
+             var from = source.createStatement();
+             var to = target.createStatement()) {
+            from.execute("CREATE SCHEMA old_data");
+            to.execute("CREATE SCHEMA new_data");
+            from.execute("CREATE TABLE old_data.z_parent (id INT, original INT)");
+            from.execute("""
+                    CREATE TABLE old_data.a_child (ref INT, "Value" INT)
+                    """);
+            from.execute("CREATE TABLE old_data.missing_target (id INT)");
+            from.execute("CREATE TABLE old_data.needs_value (id INT)");
+            from.execute("CREATE TABLE old_data.excluded (id INT)");
+            from.execute("CREATE TABLE old_data.ambiguous (id INT)");
+            from.execute("CREATE TABLE old_data.unsafe (id INT)");
+            from.execute("INSERT INTO old_data.z_parent VALUES (41, 200)");
+            from.execute("INSERT INTO old_data.a_child VALUES (41, 7)");
+
+            to.execute("CREATE TABLE new_data.z_parent (id INT PRIMARY KEY, extra INT NOT NULL DEFAULT 8)");
+            to.execute("""
+                    CREATE TABLE new_data."a_child" (ref INT REFERENCES new_data.z_parent(id), "value" BIGINT,
+                        computed BIGINT GENERATED ALWAYS AS ("value" * 2))
+                    """);
+            to.execute("CREATE TABLE new_data.needs_value (id INT, other INT NOT NULL)");
+            to.execute("CREATE TABLE new_data.excluded (id INT)");
+            to.execute("CREATE TABLE new_data.target_only (id INT)");
+            to.execute("CREATE TABLE new_data.\"Ambiguous\" (id INT)");
+            to.execute("CREATE TABLE new_data.\"ambiguous\" (id INT)");
+            to.execute("CREATE TABLE new_data.unsafe (\"i$d\" INT)");
+            from.execute("ALTER TABLE old_data.unsafe RENAME COLUMN id TO \"i$d\"");
+
+            var launcher = new CapturingLauncher();
+            String[] args = {"create-migration", "--source", sourceUrl + ";PASSWORD=fixture_password",
+                    "--source-user", "fixture_user", "--source-schema", "OLD_DATA",
+                    "--target", targetUrl, "--target-user", "sa", "--target-schema", "NEW_DATA",
+                    "--include", "A_CHILD", "--include", "Z_PARENT", "--include", "NEEDS_VALUE",
+                    "--include", "MISSING_TARGET", "--include", "EXCLUDED", "--exclude", "EXCLUDED",
+                    "--include", "AMBIGUOUS", "--include", "UNSAFE", "--include", "NOT_FOUND",
+                    "--output", output.toString()};
+            var result = launcher.launch(args);
+            assertEquals(launcher.errText(), EtlLauncher.ErrorCode.OK, result);
+            String xml = Files.readString(output);
+            assertTrue(launcher.outText().contains("Included 2 table(s), omitted 4 of 6"));
+            for (String review : List.of("no matching target table", "requires an unambiguous mapped source value",
+                    "ambiguous case-insensitive target match", "Identifier requires manual SQL rendering",
+                    "Case-insensitive table match", "Case-insensitive column match", "Included table not found",
+                    "computed and omitted", "omitted from SELECT", "Review JDBC conversion")) {
+                assertTrue(review, xml.contains(review));
+                assertTrue(review, launcher.errText().contains(review));
+            }
+            assertFalse(xml.contains("EXCLUDED"));
+            assertFalse(xml.contains("TARGET_ONLY"));
+            assertFalse(xml.contains("fixture_user"));
+            assertFalse(xml.contains("fixture_password"));
+            assertFalse(xml.contains(sourceUrl));
+            assertFalse(xml.contains(targetUrl));
+            try (var rows = to.executeQuery("SELECT COUNT(*) FROM new_data.z_parent")) {
+                assertTrue(rows.next());
+                assertEquals(0, rows.getInt(1));
+            }
+            launcher.reset();
+            assertEquals(EtlLauncher.ErrorCode.FAILED, launcher.launch(args));
+            assertTrue(launcher.errText().contains("destination already exists"));
+            assertEquals(xml, Files.readString(output));
+
+            EtlExecutor.newExecutor(output.toUri().toURL(), Map.of(
+                    "source.driver", "org.h2.Driver", "source.url", sourceUrl,
+                    "source.user", "fixture_user", "source.password", "fixture_password",
+                    "target.driver", "org.h2.Driver", "target.url", targetUrl,
+                    "target.user", "sa", "target.password", "")).execute();
+            try (var rows = to.executeQuery("""
+                    SELECT p.id, p.extra, c."value", c.computed
+                    FROM new_data.z_parent p JOIN new_data."a_child" c ON p.id = c.ref
+                    """)) {
+                assertTrue(rows.next());
+                assertEquals(41, rows.getInt(1));
+                assertEquals(8, rows.getInt(2));
+                assertEquals(7, rows.getInt(3));
+                assertEquals(14, rows.getInt(4));
+                assertFalse(rows.next());
+            }
+        } finally {
+            Files.deleteIfExists(output);
+            Files.deleteIfExists(directory);
+        }
+    }
+
+    public void testCreateMigrationFailsWithoutUsableMappings() throws Exception {
+        String sourceUrl = "jdbc:h2:mem:launcher_migration_unmatched";
+        var directory = Files.createTempDirectory("scriptella-create-migration");
+        var output = directory.resolve("migrate.etl.xml");
+        try (var source = DriverManager.getConnection(sourceUrl);
+             var statement = source.createStatement()) {
+            statement.execute("CREATE TABLE unmatched (id INT)");
+            var launcher = new CapturingLauncher();
+            assertEquals(EtlLauncher.ErrorCode.FAILED, launcher.launch(new String[]{"create-migration",
+                    "--source", sourceUrl, "--target", "jdbc:h2:mem:launcher_migration_empty",
+                    "--output", output.toString()}));
+            assertTrue(launcher.errText().contains("no matching target table"));
+            assertFalse(Files.exists(output));
+        } finally {
+            Files.deleteIfExists(output);
+            Files.deleteIfExists(directory);
+        }
     }
 
     public void testLaunch() {

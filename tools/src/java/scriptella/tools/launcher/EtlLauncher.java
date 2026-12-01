@@ -163,6 +163,9 @@ public class EtlLauncher {
         if (args.length > 0 && "inspect".equals(args[0])) {
             return InspectCommand.run(Arrays.copyOfRange(args, 1, args.length), getOut(), getErr());
         }
+        if (args.length > 0 && "create-migration".equals(args[0])) {
+            return CreateMigrationCommand.run(Arrays.copyOfRange(args, 1, args.length), getOut(), getErr());
+        }
         reportFile = null;
         progressIntervalMillis = 0;
         labelProgress = false;
@@ -559,6 +562,8 @@ public class EtlLauncher {
         out.println("  scriptella.sh execute-sql --help");
         out.println("  scriptella.sh inspect --url jdbc:... --output schema.json [options]");
         out.println("  scriptella.sh inspect --help");
+        out.println("  scriptella.sh create-migration --source jdbc:... --target jdbc:... --output migrate.etl.xml");
+        out.println("  scriptella.sh create-migration --help");
         out.println();
         out.println("If no ETL file is specified, Scriptella runs etl.xml from the current directory.");
         out.println();
@@ -773,7 +778,13 @@ public class EtlLauncher {
 
     public static void main(final String args[]) {
         if (args.length > 0 && "inspect".equals(args[0])) {
-            System.exit(InspectCommand.runStandalone(Arrays.copyOfRange(args, 1, args.length)).getErrorCode());
+            System.exit(InspectCommand.runStandalone((out, err) ->
+                    InspectCommand.run(Arrays.copyOfRange(args, 1, args.length), out, err)).getErrorCode());
+            return;
+        }
+        if (args.length > 0 && "create-migration".equals(args[0])) {
+            System.exit(InspectCommand.runStandalone((out, err) ->
+                    CreateMigrationCommand.run(Arrays.copyOfRange(args, 1, args.length), out, err)).getErrorCode());
             return;
         }
         EtlLauncher launcher = new EtlLauncher();

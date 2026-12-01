@@ -36,6 +36,7 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.logging.LogManager;
 import java.util.regex.Pattern;
 
@@ -55,7 +56,7 @@ final class InspectCommand {
     private InspectCommand() {
     }
 
-    static ErrorCode runStandalone(String[] arguments) {
+    static ErrorCode runStandalone(BiFunction<PrintStream, PrintStream, ErrorCode> command) {
         PrintStream out = System.out;
         PrintStream err = System.err;
         // Drivers may print URL fragments and credentials even when their exceptions are handled.
@@ -64,7 +65,7 @@ final class InspectCommand {
         try (var discard = new PrintStream(OutputStream.nullOutputStream())) {
             System.setOut(discard);
             System.setErr(discard);
-            return run(arguments, out, err);
+            return command.apply(out, err);
         } finally {
             System.setOut(out);
             System.setErr(err);
@@ -87,35 +88,14 @@ final class InspectCommand {
 
         PortableSchema schema;
         try {
-            Driver driver = findDriver(options.url(), options.protocol());
-            try (Connection connection = driver.connect(options.url(), options.properties())) {
-                if (connection == null) {
-                    err.println("The JDBC driver did not accept the supplied URL. Check its syntax and protocol.");
-                    return ErrorCode.FAILED;
-                }
-                try {
-                    String catalog = options.catalog() == null ? connection.getCatalog() : options.catalog();
-                    String namespace = options.schema() == null ? currentSchema(connection) : options.schema();
-                    schema = JdbcSchemaInspector.inspect(connection, catalog, namespace,
-                            options.includes(), options.excludes());
-                } catch (SQLException | RuntimeException e) {
-                    err.println("Unable to inspect JDBC metadata. Check schema scope and metadata permissions.");
-                    return ErrorCode.FAILED;
-                }
-            }
-        } catch (DriverUnavailable e) {
+            schema = inspect(options.endpoint(), options.includes(), options.excludes());
+        } catch (InspectionFailure e) {
             err.println(e.getMessage());
-            return ErrorCode.FAILED;
-        } catch (SQLException e) {
-            err.println(connectionError(e));
-            return ErrorCode.FAILED;
-        } catch (LinkageError | RuntimeException e) {
-            err.println("JDBC driver initialization or execution failed. Check the driver JAR and its dependencies.");
             return ErrorCode.FAILED;
         }
 
         try {
-            writeSnapshot(schema, options.output());
+            writeNew(options.output(), output -> PortableSchemaJson.write(schema, output));
         } catch (FileAlreadyExistsException e) {
             err.println("The --output destination already exists. Choose a new file.");
             return ErrorCode.FAILED;
@@ -126,10 +106,15 @@ final class InspectCommand {
         return ErrorCode.OK;
     }
 
-    private static void writeSnapshot(PortableSchema schema, Path destination) throws IOException {
+    @FunctionalInterface
+    interface OutputWriter {
+        void write(OutputStream output) throws IOException;
+    }
+
+    static void writeNew(Path destination, OutputWriter writer) throws IOException {
         var output = Files.newOutputStream(destination, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
         try (output) {
-            PortableSchemaJson.write(schema, output);
+            writer.write(output);
         } catch (IOException | RuntimeException e) {
             try {
                 Files.deleteIfExists(destination);
@@ -140,24 +125,50 @@ final class InspectCommand {
         }
     }
 
-    private static Driver findDriver(String url, String protocol) throws DriverUnavailable {
+    static PortableSchema inspect(Endpoint endpoint, Set<String> includes, Set<String> excludes)
+            throws InspectionFailure {
+        try {
+            Driver driver = findDriver(endpoint.url(), endpoint.protocol());
+            try (Connection connection = driver.connect(endpoint.url(), endpoint.properties())) {
+                if (connection == null) {
+                    throw new InspectionFailure(
+                            "The JDBC driver did not accept the supplied URL. Check its syntax and protocol.");
+                }
+                try {
+                    String catalog = endpoint.catalog() == null ? connection.getCatalog() : endpoint.catalog();
+                    String namespace = endpoint.schema() == null ? currentSchema(connection) : endpoint.schema();
+                    return JdbcSchemaInspector.inspect(connection, catalog, namespace, includes, excludes);
+                } catch (SQLException | RuntimeException e) {
+                    throw new InspectionFailure(
+                            "Unable to inspect JDBC metadata. Check schema scope and metadata permissions.");
+                }
+            }
+        } catch (SQLException e) {
+            throw new InspectionFailure(connectionError(e));
+        } catch (LinkageError | RuntimeException e) {
+            throw new InspectionFailure(
+                    "JDBC driver initialization or execution failed. Check the driver JAR and its dependencies.");
+        }
+    }
+
+    private static Driver findDriver(String url, String protocol) throws InspectionFailure {
         try {
             return DriverManager.getDriver(url);
         } catch (SQLException e) {
             String expected = KNOWN_DRIVERS.get(protocol);
             if (expected == null) {
-                throw new DriverUnavailable("No JDBC driver accepted the URL. Check the JDBC protocol and place "
+                throw new InspectionFailure("No JDBC driver accepted the URL. Check the JDBC protocol and place "
                         + "the appropriate driver JAR in lib/.");
             }
             try {
                 Class.forName(expected);
             } catch (ClassNotFoundException missing) {
-                throw new DriverUnavailable("JDBC driver " + expected + " was not found. Place its JAR in lib/.");
+                throw new InspectionFailure("JDBC driver " + expected + " was not found. Place its JAR in lib/.");
             }
             try {
                 return DriverManager.getDriver(url);
             } catch (SQLException rejected) {
-                throw new DriverUnavailable("The JDBC driver did not accept the supplied URL. Check its syntax and protocol.");
+                throw new InspectionFailure("The JDBC driver did not accept the supplied URL. Check its syntax and protocol.");
             }
         }
     }
@@ -194,81 +205,97 @@ final class InspectCommand {
         out.println("Place external JDBC driver JARs in the distribution's lib/ directory.");
     }
 
-    private record Options(String url, String protocol, Path output, Properties properties, String catalog,
-                           String schema, Set<String> includes, Set<String> excludes) {
+    private record Options(Endpoint endpoint, Path output, Set<String> includes, Set<String> excludes) {
         static Options parse(String[] arguments) throws InvalidOption {
-            Map<String, String> values = new LinkedHashMap<>();
-            Set<String> includes = new LinkedHashSet<>();
-            Set<String> excludes = new LinkedHashSet<>();
-            for (int i = 0; i < arguments.length; i++) {
-                String argument = arguments[i];
-                int equals = argument.indexOf('=');
-                String option = equals < 0 ? argument : argument.substring(0, equals);
-                if (!OPTIONS.contains(option)) {
-                    throw new InvalidOption("Unrecognized inspect option. Run inspect --help for usage.");
-                }
-                boolean tableFilter = "--include".equals(option) || "--exclude".equals(option);
-                String value;
-                if (equals >= 0) {
-                    value = argument.substring(equals + 1);
-                } else if (++i == arguments.length || arguments[i].startsWith("-")) {
-                    throw new InvalidOption("Missing value for " + option);
-                } else {
-                    value = arguments[i];
-                }
-                if (tableFilter) {
-                    if (value.isEmpty()) {
-                        throw new InvalidOption("Expected a nonempty literal table name for " + option);
-                    }
-                    (option.equals("--include") ? includes : excludes).add(value);
-                } else if (values.putIfAbsent(option, value) != null) {
-                    throw new InvalidOption("Repeated inspect option " + option);
-                }
-            }
-            String url = values.getOrDefault("--url", "");
-            var match = JDBC_URL.matcher(url);
-            if (!match.matches()) {
-                throw new InvalidOption("inspect requires --url with a JDBC URL (jdbc:protocol:...)");
-            }
-            String output = values.getOrDefault("--output", "");
-            if (output.isEmpty()) {
-                throw new InvalidOption("inspect requires --output with a JSON destination");
-            }
-            Path path;
-            try {
-                path = Path.of(output);
-            } catch (IllegalArgumentException e) {
-                throw new InvalidOption("Invalid --output path");
-            }
-            Properties properties = new Properties();
-            String user = values.get("--user");
-            if (user != null) {
-                properties.setProperty("user", user);
-            }
-            String passwordEnv = values.get("--password-env");
-            if (passwordEnv != null) {
-                if (!ENV_NAME.matcher(passwordEnv).matches()) {
-                    throw new InvalidOption("--password-env requires an environment variable name");
-                }
-                String password = System.getenv(passwordEnv);
-                if (password == null) {
-                    throw new InvalidOption("The --password-env variable is not set");
-                }
-                properties.setProperty("password", password);
-            }
-            return new Options(url, match.group(1), path, properties, values.get("--catalog"),
-                    values.get("--schema"), includes, excludes);
+            var parsed = parseOptions("inspect", OPTIONS, arguments);
+            return new Options(Endpoint.parse(parsed.values(), "--url", "--"),
+                    outputPath(parsed.values()), parsed.includes(), parsed.excludes());
         }
     }
 
-    private static final class InvalidOption extends Exception {
+    record Arguments(Map<String, String> values, Set<String> includes, Set<String> excludes) {
+    }
+
+    static Arguments parseOptions(String command, Set<String> allowed, String[] arguments) throws InvalidOption {
+        Map<String, String> values = new LinkedHashMap<>();
+        Set<String> includes = new LinkedHashSet<>();
+        Set<String> excludes = new LinkedHashSet<>();
+        for (int i = 0; i < arguments.length; i++) {
+            String argument = arguments[i];
+            int equals = argument.indexOf('=');
+            String option = equals < 0 ? argument : argument.substring(0, equals);
+            if (!allowed.contains(option)) {
+                throw new InvalidOption("Unrecognized " + command + " option. Run " + command + " --help for usage.");
+            }
+            boolean tableFilter = "--include".equals(option) || "--exclude".equals(option);
+            String value;
+            if (equals >= 0) {
+                value = argument.substring(equals + 1);
+            } else if (++i == arguments.length || arguments[i].startsWith("-")) {
+                throw new InvalidOption("Missing value for " + option);
+            } else {
+                value = arguments[i];
+            }
+            if (tableFilter) {
+                if (value.isEmpty()) {
+                    throw new InvalidOption("Expected a nonempty literal table name for " + option);
+                }
+                (option.equals("--include") ? includes : excludes).add(value);
+            } else if (values.putIfAbsent(option, value) != null) {
+                throw new InvalidOption("Repeated " + command + " option " + option);
+            }
+        }
+        return new Arguments(values, includes, excludes);
+    }
+
+    static Path outputPath(Map<String, String> values) throws InvalidOption {
+        String output = values.getOrDefault("--output", "");
+        if (output.isEmpty()) {
+            throw new InvalidOption("--output requires a destination file");
+        }
+        try {
+            return Path.of(output);
+        } catch (IllegalArgumentException e) {
+            throw new InvalidOption("Invalid --output path");
+        }
+    }
+
+    record Endpoint(String url, String protocol, Properties properties, String catalog, String schema) {
+        static Endpoint parse(Map<String, String> values, String urlOption, String prefix) throws InvalidOption {
+            String url = values.getOrDefault(urlOption, "");
+            var match = JDBC_URL.matcher(url);
+            if (!match.matches()) {
+                throw new InvalidOption(urlOption + " requires a JDBC URL (jdbc:protocol:...)");
+            }
+            Properties properties = new Properties();
+            String user = values.get(prefix + "user");
+            if (user != null) {
+                properties.setProperty("user", user);
+            }
+            String passwordEnv = values.get(prefix + "password-env");
+            if (passwordEnv != null) {
+                if (!ENV_NAME.matcher(passwordEnv).matches()) {
+                    throw new InvalidOption(prefix + "password-env requires an environment variable name");
+                }
+                String password = System.getenv(passwordEnv);
+                if (password == null) {
+                    throw new InvalidOption("The " + prefix + "password-env variable is not set");
+                }
+                properties.setProperty("password", password);
+            }
+            return new Endpoint(url, match.group(1), properties, values.get(prefix + "catalog"),
+                    values.get(prefix + "schema"));
+        }
+    }
+
+    static final class InvalidOption extends Exception {
         InvalidOption(String message) {
             super(message);
         }
     }
 
-    private static final class DriverUnavailable extends Exception {
-        DriverUnavailable(String message) {
+    static final class InspectionFailure extends Exception {
+        InspectionFailure(String message) {
             super(message);
         }
     }
