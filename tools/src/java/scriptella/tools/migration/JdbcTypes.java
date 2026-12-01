@@ -32,6 +32,7 @@ final class JdbcTypes {
             case "postgresql" -> Dialect.POSTGRESQL;
             case "mariadb" -> Dialect.MARIADB;
             case "mysql" -> Dialect.MYSQL;
+            case "h2" -> Dialect.H2;
             default -> Dialect.GENERIC;
         };
     }
@@ -55,7 +56,7 @@ final class JdbcTypes {
                 && !type.isEmpty()) {
             if (dialect == Dialect.MARIADB || dialect == Dialect.MYSQL) {
                 unsigned = type.endsWith(" unsigned");
-            } else if (dialect == Dialect.POSTGRESQL) {
+            } else if (dialect == Dialect.POSTGRESQL || dialect == Dialect.H2) {
                 unsigned = false;
             }
         }
@@ -76,6 +77,18 @@ final class JdbcTypes {
                     return Family.JSON;
                 case "uuid":
                     return Family.UUID;
+                default:
+                    break;
+            }
+        }
+        if (dialect == Dialect.H2) {
+            switch (type) {
+                case "uuid":
+                    return Family.UUID;
+                case "json":
+                    return Family.JSON;
+                case "decfloat", "enum", "varchar_ignorecase":
+                    return Family.UNKNOWN;
                 default:
                     break;
             }

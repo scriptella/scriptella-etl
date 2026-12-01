@@ -349,6 +349,53 @@ if grep -F 'org.mozilla:' "$work_dir/unknown-language.out" >/dev/null; then
     fail "unknown-language diagnostic recommends Rhino"
 fi
 
+# Exercise migration commands with the binary launcher and a JDBC driver in lib/.
+cp "$source_dir/lib/h2.jar" "$dist_dir/lib/h2.jar"
+mkdir "$work_dir/h2-migration"
+(
+    cd "$work_dir/h2-migration" || exit 1
+    launcher="$dist_dir/bin/scriptella.sh"
+    source_url="jdbc:h2:file:./source"
+    target_url="jdbc:h2:file:./target"
+    run_h2() {
+        sh "$launcher" "$@" || exit 1
+    }
+    cat >seed.sql <<'EOF' || exit 1
+CREATE TABLE "Items" (id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY, label VARCHAR(20) DEFAULT '${missing} ?value');
+INSERT INTO "Items" OVERRIDING SYSTEM VALUE VALUES (41, 'copied');
+EOF
+    run_h2 execute-sql --no-jmx --no-substitution --url "$source_url" --user sa seed.sql
+    run_h2 inspect --url "$source_url" --user sa --output schema.json
+    assert_contains schema.json '"dialect" : "h2"'
+    run_h2 create-schema --source "$source_url" --source-user sa --output schema.sql
+    run_h2 execute-sql --no-jmx --no-substitution --url "$target_url" --user sa schema.sql
+    run_h2 create-migration --source "$source_url" --source-user sa \
+        --target "$target_url" --target-user sa --output migrate.etl.xml
+    cat >migration.properties <<EOF || exit 1
+source.driver=org.h2.Driver
+source.url=$source_url
+source.user=sa
+source.password=
+target.driver=org.h2.Driver
+target.url=$target_url
+target.user=sa
+target.password=
+EOF
+    awk '{ print } /<\/description>/ { print "    <properties><include href=\"migration.properties\"/></properties>" }' \
+        migrate.etl.xml >configured.etl.xml || exit 1
+    run_h2 --no-jmx configured.etl.xml
+    cat >verify.sql <<'EOF' || exit 1
+CREATE TABLE verified (matches INTEGER CHECK (matches = 1));
+INSERT INTO verified SELECT count(*) FROM "Items" WHERE id = 41 AND label = 'copied';
+INSERT INTO "Items" (id) VALUES (42);
+INSERT INTO verified SELECT count(*) FROM "Items" WHERE id = 42 AND label = '${missing} ?value';
+EOF
+    run_h2 execute-sql --no-jmx --no-substitution --url "$target_url" --user sa verify.sql
+) >"$work_dir/h2-migration.out" 2>&1 || {
+    cat "$work_dir/h2-migration.out" >&2
+    fail "packaged H2 migration failed"
+}
+
 echo "Optional runtime distribution contract passed."
 installer_test=$(CDPATH= cd -- "$(dirname "$0")/../installer" && pwd)/installer-test.sh
 sh "$installer_test" "$binary_zip" \

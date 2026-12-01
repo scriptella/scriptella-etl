@@ -80,8 +80,8 @@ public class SimpleTemplateRendererTest extends TestCase {
             assertTrue(template.diagnostics().stream().anyMatch(note -> note.contains("explicit identity")));
             assertTrue(template.diagnostics().stream().anyMatch(note -> note.contains("Review JDBC conversion")));
             assertTrue(template.diagnostics().stream().anyMatch(note -> note.contains("computed and omitted")));
-            assertTrue(template.xml().contains("source connection to use catalog " + source.getCatalog()));
-            assertTrue(template.xml().contains("target connection to use catalog " + target.getCatalog()));
+            assertFalse(template.xml().contains("source connection to use catalog " + source.getCatalog()));
+            assertFalse(template.xml().contains("target connection to use catalog " + target.getCatalog()));
 
             var file = Files.createTempFile("scriptella-migration-simple-", ".etl.xml");
             try {

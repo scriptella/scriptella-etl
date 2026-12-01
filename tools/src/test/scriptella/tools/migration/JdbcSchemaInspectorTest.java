@@ -50,7 +50,7 @@ public class JdbcSchemaInspectorTest extends TestCase {
 
             String order = "order_%\\line";
             var all = JdbcSchemaInspector.inspect(connection, connection.getCatalog(), null, Set.of(order), Set.of());
-            assertEquals(Dialect.GENERIC, all.dialect());
+            assertEquals(Dialect.H2, all.dialect());
             assertEquals(List.of("Sales_%", "Sales_X"), all.tables().stream().map(t -> t.name().schema()).toList());
 
             var scoped = JdbcSchemaInspector.inspect(connection, connection.getCatalog(), "Sales_%", Set.of(), Set.of());

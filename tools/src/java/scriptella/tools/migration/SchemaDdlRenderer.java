@@ -44,12 +44,13 @@ public final class SchemaDdlRenderer {
 
     public static Ddl render(PortableSchema schema, Dialect target) {
         if (target == null) {
-            throw new IllegalArgumentException("Use --dialect postgresql or --dialect mariadb for this source.");
+            throw new IllegalArgumentException("Choose --dialect postgresql, mariadb, or h2 for this source.");
         }
         DdlDialect renderer = switch (target) {
             case POSTGRESQL -> new PostgreSqlDdlDialect();
             case MARIADB -> new MariaDbDdlDialect();
-            default -> throw new IllegalArgumentException("Use --dialect postgresql or --dialect mariadb for this source.");
+            case H2 -> new H2DdlDialect();
+            default -> throw new IllegalArgumentException("Choose --dialect postgresql, mariadb, or h2 for this source.");
         };
         if (schema.tables().isEmpty()) {
             throw new IllegalArgumentException("No tables selected.");
@@ -59,6 +60,10 @@ public final class SchemaDdlRenderer {
 
     private Ddl render(PortableSchema schema) {
         notes.addAll(schema.diagnostics());
+        if ((source == Dialect.H2 && !(target instanceof H2DdlDialect))
+                || (target instanceof H2DdlDialect && source != Dialect.H2 && source != Dialect.GENERIC)) {
+            notes.add(H2DdlDialect.CROSS_ENGINE_REVIEW);
+        }
         var tables = schema.tables().stream().sorted(Comparator.comparing(Table::name, TableName.ORDER)).toList();
         Map<String, TableName> names = new HashMap<>();
         Map<TableName, Table> selected = new HashMap<>();

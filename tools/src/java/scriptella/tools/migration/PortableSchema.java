@@ -28,7 +28,7 @@ public record PortableSchema(Dialect dialect, List<Table> tables, List<String> d
     }
 
     public enum Dialect {
-        POSTGRESQL, MARIADB, MYSQL, GENERIC
+        POSTGRESQL, MARIADB, MYSQL, H2, GENERIC
     }
 
     public record TableName(String catalog, String schema, String name) {

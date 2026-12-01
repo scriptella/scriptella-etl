@@ -68,6 +68,12 @@ public class PortableSchemaJsonTest extends TestCase {
                 """));
     }
 
+    public void testReadsLegacyGenericSnapshot() throws Exception {
+        assertEquals(Dialect.GENERIC, read("""
+                {"formatVersion":1,"source":{"dialect":"generic"},"tables":[],"diagnostics":[]}
+                """).dialect());
+    }
+
     public void testRejectsMalformedDocumentsAndUnsupportedVersions() throws Exception {
         rejects("{", "Invalid portable schema JSON");
         rejects("{\"formatVersion\":2}", "$.formatVersion: unsupported format version 2");

@@ -76,6 +76,9 @@ public final class SimpleTemplateRenderer {
         }
 
         List<String> diagnostics = new ArrayList<>(List.copyOf(reviewNotes));
+        if (source != target && (source == Dialect.H2 || target == Dialect.H2)) {
+            diagnostics.add(H2DdlDialect.CROSS_ENGINE_REVIEW);
+        }
         if (source == Dialect.GENERIC) {
             reviewGenericCatalog("source", plan.loads().stream().map(DependencyPlanner.Load::source).toList(),
                     diagnostics);
@@ -99,6 +102,7 @@ public final class SimpleTemplateRenderer {
             case POSTGRESQL -> "PostgreSQL";
             case MARIADB -> "MariaDB";
             case MYSQL -> "MySQL";
+            case H2 -> "H2";
             case GENERIC -> product == null || product.isBlank() ? "JDBC database" : product.strip().replaceAll("\\s+", " ");
         };
     }
@@ -199,6 +203,10 @@ public final class SimpleTemplateRenderer {
             if (requiresConversionReview(origin.type(), destination.type())) {
                 diagnostics.add(label + " maps " + typeName(origin.type()) + " to " + typeName(destination.type())
                         + ". Review JDBC conversion and value ranges.");
+            }
+            if (source == Dialect.H2 && origin.type().family() == Family.TIME
+                    && !Integer.valueOf(0).equals(origin.type().temporalPrecision())) {
+                diagnostics.add(label + " may lose fractional TIME digits during JDBC transfer. Review the projection.");
             }
             if (Boolean.FALSE.equals(destination.nullable()) && !Boolean.FALSE.equals(origin.nullable())) {
                 diagnostics.add(label + " requires a value. Verify that the source contains no NULLs.");

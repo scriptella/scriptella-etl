@@ -4,13 +4,18 @@
 
 ### Added
 
-* Generate editable PostgreSQL or MariaDB schema SQL from live JDBC metadata
+* Generate editable PostgreSQL, MariaDB or H2 schema SQL from live JDBC metadata
   with `create-schema` (#79). The command connects only to the source and
   reports mappings and omissions that need review. Common schemas can be
   applied as generated after review. Offline JSON input is deferred.
   See the [schema generation guide](docs/cli-usage.md#generate-target-schema-sql).
 * Export portable schema JSON with `inspect` and generate simple or resumable
   ETL artifacts with `create-migration` (#79).
+
+* Validate simple and resumable H2-to-H2 migrations with H2 2.4.240. Generated
+  H2 identities accept explicit IDs and require a manual counter review after
+  loading. Cross-engine H2 migrations are best-effort. See the
+  [H2 migration workflow](docs/cli-usage.md#migrate-an-h2-database).
 
 ### Upgrade notes
 
