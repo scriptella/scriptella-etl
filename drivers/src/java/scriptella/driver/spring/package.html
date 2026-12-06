@@ -16,14 +16,18 @@ to operate, see examples below.
         <td><b>URL:</b></td><td>Name of the DataSource bean specified in the bean factory/application context</td>
     </tr>
     <tr>
-        <td><b>Runtime dependencies:</b></td><td>
-            <code><a href="http://www.springframework.org">Spring Framework 7.0.x</a></code>:
+        <td><b>Spring dependencies:</b></td><td>
+            Scriptella builds against Spring Framework 7.0.9. The Spring dependencies
+            are optional for consumers of <code>scriptella-drivers</code>. Provide
+            Spring through the host application and let its dependency management
+            select the versions.
+            <p>The Spring runtime dependency set includes
             <code>spring-aop</code>, <code>spring-beans</code>,
             <code>spring-context</code>, <code>spring-core</code>,
             <code>spring-expression</code>, <code>spring-jdbc</code>, and
             <code>spring-tx</code>, plus <code>commons-logging</code>,
             <code>micrometer-observation</code>, <code>micrometer-commons</code>,
-            and <code>jspecify</code>
+            and <code>jspecify</code>.</p>
         </td>
     </tr>
 </table>
@@ -36,10 +40,23 @@ to operate, see examples below.
     </tr>
 </table>
 <h2>ETL Executor Configuration</h2>
-EtlExecutorBean is intended to be configured from Spring XML configuration files.
-See <a href="EtlExecutorBean.html">EtlExecutorBean Javadoc</a> for details on
-how to configure the executor in Spring.
-<h2>Example</h2>
+<p>For modern Spring applications, prefer Java configuration. Use
+<a href="EtlExecutorBean.html">EtlExecutorBean</a> with a Spring resource and
+reference the DataSource by bean name in the ETL connection URL.
+The <a href="https://scriptella.org/howto/spring-boot-etl.html">Spring Boot guide</a>
+shows constructor injection, startup and on-demand execution, and executable JAR packaging.</p>
+<p>The embedded example was verified with Scriptella 1.7.0, Spring Boot 4.2.0
+(which manages Spring Framework 7.1.0), Java 17, and H2.</p>
+<h2>Transaction boundaries</h2>
+<p>With the standard Spring Boot DataSource, Scriptella acquires its own JDBC
+connection and manages commit and rollback for its ETL work. An enclosing
+Spring JDBC transaction holds a separate connection. Rolling back that Spring
+transaction leaves changes that Scriptella has already committed in place.</p>
+<p>When called within a Spring JDBC transaction, Scriptella needs a second
+available connection. A single-connection or exhausted pool can cause an
+acquisition timeout. See the
+<a href="https://scriptella.org/howto/spring-boot-etl.html#transactions">verified transaction behavior</a>.</p>
+<h2>Legacy Spring XML example</h2>
 This example creates a table Spring_Table using a connection from Spring Datasource.
 <p><b>Spring Application Context</b></p>
 Spring application context declares a datasource and an executor. Additional

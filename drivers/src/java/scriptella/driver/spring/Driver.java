@@ -27,8 +27,12 @@ import java.util.Properties;
  * Scriptella driver for <a href="http://www.springframework.org">The Spring Framework</a>
  * Bean Factory(or Application Context) registered datasources.
  * <p>This driver relies on {@link scriptella.jdbc.GenericDriver} functionality.
- * <p><em>Note:</em>Use Spring transaction proxies for
- * {@link EtlExecutorBean} to support Spring transactions.
+ * <p>The driver acquires a JDBC connection directly from the named DataSource.
+ * With the standard Spring Boot DataSource, Scriptella manages its own JDBC
+ * transaction. An enclosing Spring JDBC transaction holds a separate connection,
+ * so the ETL needs another available pool connection. A single-connection or
+ * exhausted pool can cause a connection acquisition timeout.
+ * <p>See the <a href="https://scriptella.org/howto/spring-boot-etl.html#transactions">Spring Boot transaction guidance</a>.
  * <p>For configuration details and examples see <a href="package-summary.html">overview page</a>.
  *
  * @author Fyodor Kupolov
