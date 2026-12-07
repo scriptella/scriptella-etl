@@ -4,7 +4,7 @@
 [![CI](https://github.com/scriptella/scriptella-etl/actions/workflows/ci.yml/badge.svg)](https://github.com/scriptella/scriptella-etl/actions/workflows/ci.yml)
 [![Maven Central](https://img.shields.io/maven-central/v/org.scriptella/scriptella-core?logo=apachemaven)](https://central.sonatype.com/artifact/org.scriptella/scriptella-core)
 [![GitHub release](https://img.shields.io/github/v/release/scriptella/scriptella-etl?logo=github)](https://github.com/scriptella/scriptella-etl/releases/latest)
-[![DB CI pipeline: PG, MariaDB, Oracle, MSSQL](https://raw.githubusercontent.com/scriptella/scriptella-testcontainers/main/docs/scriptella-testcontainers-tested.svg)](https://github.com/scriptella/scriptella-testcontainers/blob/main/docs/compatibility-results.md#2026-11-03--scriptella-170)
+[![DB CI pipeline: PG, MariaDB, Oracle, MSSQL](https://raw.githubusercontent.com/scriptella/scriptella-testcontainers/main/docs/scriptella-testcontainers-tested.svg)](https://github.com/scriptella/scriptella-testcontainers/blob/main/docs/compatibility-results.md#2026-12-07--scriptella-180)
 
 Scriptella is a lightweight, XML-driven ETL and database migration tool for
 Java. Use SQL and scripting languages directly to move and transform data
@@ -24,9 +24,9 @@ without a proprietary transformation language or graphical designer.
 
 ## Project status
 
-The latest release is **Scriptella 1.7.0** (Java 17 baseline).
+The latest release is **Scriptella 1.8.0** (Java 17 baseline).
 
-Scriptella 1.7.0 is available from [GitHub Releases](https://github.com/scriptella/scriptella-etl/releases/tag/scriptella-parent-1.7.0)
+Scriptella 1.8.0 is available from [GitHub Releases](https://github.com/scriptella/scriptella-etl/releases/tag/scriptella-parent-1.8.0)
 and [Maven Central](https://central.sonatype.com/artifact/org.scriptella/scriptella-core).
 
 See the [changelog](CHANGELOG.md) for the release details and compatibility
@@ -36,7 +36,7 @@ changes.
 
 | Version | Java |
 | --- | --- |
-| **Scriptella 1.7.0** | Java **17** |
+| **Scriptella 1.8.0** | Java **17** |
 | **Scriptella 1.3 (Java 8 compatibility release)** | Java **8** |
 
 ## Getting Scriptella
@@ -181,7 +181,7 @@ the core module:
 <dependency>
   <groupId>org.scriptella</groupId>
   <artifactId>scriptella-core</artifactId>
-  <version>1.7.0</version>
+  <version>1.8.0</version>
 </dependency>
 ```
 
