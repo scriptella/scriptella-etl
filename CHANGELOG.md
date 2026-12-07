@@ -1,9 +1,13 @@
 # Changelog
 
-## [1.8.0] (unreleased)
+## [1.8.0]
 
 ### Added
 
+* Request a successful early exit from an ETL with `etl.exit()` or
+  `etl.exit(message)`. The current script or condition finishes, remaining
+  ETL elements are skipped, and pending work follows normal commit and cleanup.
+  Query providers may still consume rows after the exit request.
 * Add SQLite `raw.values=true` for row-level extraction of values as returned
   by Xerial JDBC (#86). See the [SQLite driver guide](docs/sqlite.md#value-extraction).
 * Fix SQLite BLOB reads, including empty blobs, NULLs, and mixed storage classes (#86).
@@ -28,6 +32,11 @@
   migrations with MySQL 8.4.11, plus flexible recovery on both MySQL targets.
   Preserve fractional temporal precision in same-engine MySQL and MariaDB
   migration. See the [MySQL migration workflow](docs/database-migration.md#mysql) (#79).
+
+### Changed and fixed
+
+* Optimize CSV parsing and writing to reduce overhead when reading and writing
+  rows.
 
 ### Upgrade notes
 

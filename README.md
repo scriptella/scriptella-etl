@@ -18,7 +18,7 @@ without a proprietary transformation language or graphical designer.
   or graphical designer.
 * **Automation-friendly:** Keep migrations and data jobs in version control and
   run them locally, in build pipelines, or on a schedule.
-* **Migration generation (upcoming in 1.8.0):** Generate editable PostgreSQL,
+* **Migration generation (since 1.8.0):** Generate editable PostgreSQL,
   MariaDB, MySQL, H2 or Oracle schema SQL and simple or resumable migration
   ETLs from live JDBC metadata. See the [database migration guide](docs/database-migration.md).
 

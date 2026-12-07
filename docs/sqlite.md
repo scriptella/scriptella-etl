@@ -30,7 +30,7 @@ verification of other server destinations.
 
 ## Value extraction
 
-**Upcoming in 1.8.0.** SQLite BLOB values are read as byte arrays, including
+Starting in 1.8.0, SQLite BLOB values are read as byte arrays, including
 zero-length arrays for empty blobs. SQL NULL returns Java `null`.
 Default extraction still uses the cached JDBC column type to select temporal
 conversions. For example, a column classified as a timestamp can still apply
