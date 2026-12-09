@@ -115,7 +115,7 @@ draft and adjust the target qualifier, column list and bindings.
 For table-level transactions and recovery in an empty target, use the same
 endpoint and selection options with `--mode flexible --output migration`.
 Retrying an incomplete table replays the whole table. See
-[JDBC batching and fetch-size guidance](batching-performance.md) for tuning. The new
+[Migrating large datasets](#migrating-large-datasets) for tuning. The new
 directory contains numbered ETLs in dependency order, a README, a runner,
 `setup-progress.sql` and a shared `migration.properties` file. Populate the
 properties file and apply the setup SQL to the target before executing any
@@ -140,6 +140,71 @@ dependencies. Restore the affected target data to a state safe for replay
 and delete only the associated progress rows by both `migration_id` and
 `step_id`. Restore data and delete markers in one target transaction where
 supported. Resume in dependency order.
+
+## Migrating large datasets
+
+### Tune the JDBC transfer
+
+Enable batching explicitly for repeated parameterized INSERTs. In the target
+ETL connection body, try `statement.batchSize=1000`. The default of `0` disables
+batching. On the source connection, try `statement.fetchSize=1000` as a hint
+for how many result rows to fetch at a time.
+
+Prefer flexible mode when batching tables with foreign-key dependencies.
+Each parent step flushes its batches and commits before the child step runs.
+In simple mode, different INSERT statements use separate batch groups. A
+child's batch can fill and execute while the parent's final batch is still
+queued, even when the ETL lists the parent first. Leave batching disabled
+unless you explicitly flush pending parent inserts before starting the child
+load. For example, set `flushBeforeQuery=true` on the target connection and
+run a query on that same connection between the parent and child loads.
+The flush executes pending inserts within the current transaction.
+
+For driver-specific batch optimization and cursor requirements, configuration
+examples, and benchmark evidence, see the [batching and insert performance
+guide](batching-performance.md).
+
+### Choose transaction and recovery boundaries
+
+Flexible mode commits each table separately, which can reduce the size of
+target transactions and preserve completed work if a later step fails. On
+retry, committed tables are skipped and an interrupted, uncommitted table
+is replayed in full. A JDBC batch submission sends queued statements.
+The entire table and its completion marker still commit together.
+Use transactional target tables, keep autocommit off, and leave
+`autocommit.size` unset to preserve that boundary.
+
+### Use native bulk loaders for very large tables
+
+Native loaders such as PostgreSQL COPY and MySQL LOAD DATA may provide higher
+throughput than JDBC batching. Generate, review and apply the target schema
+for all required tables, then pass `--exclude NAME` to `create-migration`
+for each table you plan to load natively. Set up and run those bulk loads
+separately. Scriptella generates JDBC ETLs for the selected tables.
+
+Plan one load order across both methods. Commit parent rows before loading
+children, regardless of which tool loads them. For example, run the generated
+ETL for customers, bulk-load their orders, then run the generated ETL for
+order items. Review diagnostics about excluded parents.
+
+Track completion and recover interrupted native loads independently of
+Scriptella’s progress table. An uninterrupted run or restart of the generated
+runner can reach dependent steps before a native load is complete. For
+interleaved loads, run individual flexible-mode ETLs in dependency order or
+generate separate simple ETLs for each phase. Start each dependent phase
+after its prerequisite loads have committed.
+
+Bulk loader interfaces and formats are database-specific. Cross-database
+transfer may require an intermediate file or custom streaming code. Match
+column order, encoding, NULL representation and type formats to the target
+loader.
+
+### Verify the target
+
+Compare row counts with the expected source counts after any filtering.
+Check representative values, especially converted columns, and verify
+referential integrity. Where practical, compare checksums using consistent
+value serialization and deterministic row ordering across both databases.
 
 ## Database compatibility
 

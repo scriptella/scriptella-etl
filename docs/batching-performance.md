@@ -93,6 +93,28 @@ or assume that enabling more options improves throughput. Check the
 for your installed version. The benchmark retained MariaDB defaults and did not
 compare alternative MariaDB driver settings.
 
+## MySQL
+
+With MySQL Connector/J installed, enable Scriptella batching on the target
+connection and try `rewriteBatchedStatements=true` in the same connection
+body. The driver defaults this option to `false`. With rewriting enabled, the
+driver can combine eligible prepared INSERTs into a multi-row statement when
+Scriptella submits a batch. See the
+[MySQL Connector/J performance settings](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-performance-extensions.html)
+for limitations, including how rewriting affects update counts and generated keys.
+
+## Fetch rows from the source
+
+Set `statement.fetchSize` in the source connection body, for example
+`statement.fetchSize=1000`. This is a hint to the JDBC driver. Cursor-based
+fetching has driver-specific requirements:
+
+- **pgJDBC:** Use a positive fetch size, `autocommit=false`, and a single
+  forward-only query. See the [pgJDBC query guide](https://jdbc.postgresql.org/documentation/query/#getting-results-based-on-a-cursor).
+- **MySQL Connector/J:** Use a positive fetch size and add `useCursorFetch=true`
+  to the source connection body. See the
+  [MySQL Connector/J performance settings](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-performance-extensions.html).
+
 ## Write SQL that can batch effectively
 
 Use repeated parameterized SQL with a stable statement shape, for example inside

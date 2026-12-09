@@ -87,3 +87,5 @@ The PostgreSQL query should show the copied rows.
 For production work, keep credentials outside the ETL file and make reruns
 safe—for example, by using a target-side upsert or clearing a dedicated staging
 table before loading.
+
+For larger transfers, see [Migrating large datasets](database-migration.md#migrating-large-datasets).
