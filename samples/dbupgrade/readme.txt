@@ -23,3 +23,7 @@ Modify dbupdate.properties and specify the following parameters:
 - Version of the database model you want to upgrade to
   Downgrading is supported, i.e. to < from
   version.to=3
+
+For a standalone example that reads and updates the schema version in the
+database automatically, see:
+https://github.com/scriptella/scriptella-examples/tree/master/schema-evolution
