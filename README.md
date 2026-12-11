@@ -4,7 +4,7 @@
 [![CI](https://github.com/scriptella/scriptella-etl/actions/workflows/ci.yml/badge.svg)](https://github.com/scriptella/scriptella-etl/actions/workflows/ci.yml)
 [![Maven Central](https://img.shields.io/maven-central/v/org.scriptella/scriptella-core?logo=apachemaven)](https://central.sonatype.com/artifact/org.scriptella/scriptella-core)
 [![GitHub release](https://img.shields.io/github/v/release/scriptella/scriptella-etl?logo=github)](https://github.com/scriptella/scriptella-etl/releases/latest)
-[![DB CI pipeline: PG, MariaDB, Oracle, MSSQL](https://raw.githubusercontent.com/scriptella/scriptella-testcontainers/main/docs/scriptella-testcontainers-tested.svg)](https://github.com/scriptella/scriptella-testcontainers/blob/main/docs/compatibility-results.md#2026-12-07--scriptella-180)
+[![DB CI pipeline: PG, MariaDB, Oracle, MSSQL](https://raw.githubusercontent.com/scriptella/scriptella-testcontainers/main/docs/scriptella-testcontainers-tested.svg)](https://github.com/scriptella/scriptella-testcontainers/blob/main/docs/compatibility-results.md)
 
 Scriptella is a lightweight, XML-driven ETL and database migration tool for
 Java. Use SQL and scripting languages directly to move and transform data
@@ -24,19 +24,15 @@ without a proprietary transformation language or graphical designer.
 
 ## Project status
 
-The latest release is **Scriptella 1.8.0** (Java 17 baseline).
-
-Scriptella 1.8.0 is available from [GitHub Releases](https://github.com/scriptella/scriptella-etl/releases/tag/scriptella-parent-1.8.0)
+Scriptella is available from [GitHub Releases](https://github.com/scriptella/scriptella-etl/releases)
 and [Maven Central](https://central.sonatype.com/artifact/org.scriptella/scriptella-core).
-
-See the [changelog](CHANGELOG.md) for the release details and compatibility
-changes.
+See the [changelog](CHANGELOG.md) for release details and compatibility changes.
 
 ## Requirements
 
 | Version | Java |
 | --- | --- |
-| **Scriptella 1.8.0** | Java **17** |
+| **Scriptella 1.4 and later** | Java **17 or newer** |
 | **Scriptella 1.3 (Java 8 compatibility release)** | Java **8** |
 
 ## Getting Scriptella
@@ -140,6 +136,8 @@ cat load.sql
 The generated `load.sql` contains one `INSERT` statement per CSV data row. No
 database or JDBC driver is required.
 
+See the [Scriptella demo](https://scriptella.org/demo.html).
+
 ### JSON and JSON Lines
 
 The JSON driver adds streaming JSON input and typed JSON object templates for
@@ -230,8 +228,7 @@ any generated documentation.
 * **Support:** [scriptella.org/support.html](https://scriptella.org/support.html); commercial inquiries: [scriptella@gmail.com](mailto:scriptella@gmail.com)
 
 Pull requests and well-scoped issue reports for compatibility, correctness, and
-maintenance work are welcome. Broad feature development is not currently the
-project focus.
+maintenance work are welcome.
 
 ## License
 
