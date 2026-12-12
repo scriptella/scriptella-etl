@@ -31,6 +31,36 @@ import java.util.HashMap;
 import java.util.Map;
 
 public class SqlExecutorTest extends DBTestCase {
+    public void testResourceIdentityAndFlushBeforeQuery() throws Exception {
+        Connection db = getConnection("executorIdentity");
+        try (Statement statement = db.createStatement()) {
+            statement.execute("create table t(id int)");
+        }
+        JdbcConnection connection = connection(db, 10);
+        connection.flushBeforeQuery = true;
+        String sql = "insert into t values (?id)";
+        CountingResource first = new CountingResource(sql, true);
+        CountingResource second = new CountingResource(sql, true);
+        assertNotSame(first, second);
+        assertEquals(first, second);
+        assertEquals(first.hashCode(), second.hashCode());
+        connection.executeScript(first, parameters(1, null));
+        connection.executeScript(first, parameters(2, null));
+        connection.executeScript(second, parameters(3, null));
+        assertEquals(1, first.opens);
+        assertEquals(1, second.opens);
+
+        CountingResource query = new CountingResource("select count(*) as total from t", true);
+        for (int i = 0; i < 2; i++) {
+            int[] count = {0};
+            connection.executeQuery(query, parameters(0, null), row ->
+                    count[0] = ((Number) row.getParameter("total")).intValue());
+            assertEquals(3, count[0]);
+        }
+        assertEquals(1, query.opens);
+        assertEquals(3L, connection.getUpdateCount());
+    }
+
     public void testRepeatedValuesAndPartialBatch() throws Exception {
         for (int batchSize : new int[] {0, 3}) {
             Connection nativeConnection = getConnection("plans" + batchSize);
@@ -211,6 +241,16 @@ public class SqlExecutorTest extends DBTestCase {
         CountingResource(String sql, boolean cached) {
             this.sql = sql;
             this.cached = cached;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof CountingResource resource && sql.equals(resource.sql);
+        }
+
+        @Override
+        public int hashCode() {
+            return sql.hashCode();
         }
 
         public Reader open() {

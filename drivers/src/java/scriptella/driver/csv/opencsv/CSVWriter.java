@@ -181,15 +181,19 @@ public class CSVWriter implements Closeable {
             if (!hasQuoteOrEscape || escapechar == NO_ESCAPE_CHARACTER) {
                 writer.append(nextElement);
             } else {
-                final int length = nextElement.length(); //Kupolov: use local variable in a loop
-                for (int j = 0; j < length; j++) {
-                    char nextChar = nextElement.charAt(j);
-                    if (nextChar == quotechar || nextChar == escapechar) {
-                        writer.append(escapechar).append(nextChar);
-                    } else {
-                        writer.append(nextChar);
+                int start = 0;
+                for (int j = 0; j < nextElement.length(); j++) {
+                    char c = nextElement.charAt(j);
+                    if (c == quotechar || c == escapechar) {
+                        if (j > start) {
+                            writer.write(nextElement, start, j - start);
+                        }
+                        writer.append(escapechar);
+                        // Include the escaped character in the next range.
+                        start = j;
                     }
                 }
+                writer.write(nextElement, start, nextElement.length() - start);
             }
 
             if (quoteField) {

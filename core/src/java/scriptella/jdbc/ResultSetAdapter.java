@@ -38,7 +38,6 @@ public class ResultSetAdapter implements ParametersCallback, Closeable {
     private ColumnsMap columnsMap;
     private ParametersCallback params; //parent parameters callback to use
     private JdbcTypesConverter converter;
-    private int columnsCount;
     private int[] jdbcTypes;
 
     /**
@@ -56,16 +55,17 @@ public class ResultSetAdapter implements ParametersCallback, Closeable {
     }
 
     private void initMetaData() {
-        columnsMap = new ColumnsMap();
+        ColumnsMap columns = new ColumnsMap();
         try {
             final ResultSetMetaData m = resultSet.getMetaData();
-            columnsCount = m.getColumnCount();
+            int columnsCount = m.getColumnCount();
             jdbcTypes = new int[columnsCount];
             for (int i = 1; i <= columnsCount; i++) {
-                columnsMap.registerColumn(m.getColumnName(i), i);
-                columnsMap.registerColumn(m.getColumnLabel(i), i);
-                jdbcTypes[i-1]=m.getColumnType(i); //Store column types for converter
+                columns.registerColumn(m.getColumnName(i), i);
+                columns.registerColumn(m.getColumnLabel(i), i);
+                jdbcTypes[i - 1] = m.getColumnType(i);
             }
+            columnsMap = columns;
         } catch (SQLException e) {
             throw new JdbcException("Unable to process result set ", e);
         }
@@ -86,18 +86,15 @@ public class ResultSetAdapter implements ParametersCallback, Closeable {
 
 
     public Object getParameter(final String name) {
-        if (columnsMap==null) { //if first time access
+        if (columnsMap == null) {
             initMetaData();
         }
         try {
             Integer index = columnsMap.find(name);
-            int ind = index==null?-1:index - 1;
-            if (ind >= 0 && ind < columnsCount) { //if index found and in range
-                return converter.getObject(resultSet, ind + 1, jdbcTypes[ind]);
-            } else { //otherwise call uppper level params
-                return params.getParameter(name);
+            if (index != null && index > 0 && index <= jdbcTypes.length) {
+                return converter.getObject(resultSet, index, jdbcTypes[index - 1]);
             }
-
+            return params.getParameter(name);
         } catch (SQLException e) {
             throw new JdbcException("Unable to get parameter " + name, e);
         }

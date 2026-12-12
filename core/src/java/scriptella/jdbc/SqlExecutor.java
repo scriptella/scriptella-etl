@@ -51,7 +51,6 @@ class SqlExecutor extends SqlParserBase implements Closeable {
     private QueryCallback callback;
     private ParametersCallback paramsCallback;
     private List<Object> params = new ArrayList<Object>();
-    private int updateCount;//number of updated rows
     private final AbstractConnection.StatementCounter counter;
     private SqlTokenizer cachedTokenizer;
     private Map<String, SqlBindingPlan> bindingPlans;
@@ -70,7 +69,6 @@ class SqlExecutor extends SqlParserBase implements Closeable {
     final void execute(final ParametersCallback parametersCallback, final QueryCallback queryCallback) {
         paramsCallback = parametersCallback;
         callback = queryCallback;
-        updateCount = 0;
         SqlTokenizer tok = cachedTokenizer;
         boolean cache = false;
         if (tok==null) { //If not cached
@@ -149,11 +147,6 @@ class SqlExecutor extends SqlParserBase implements Closeable {
         this.substitution = substitution;
     }
 
-    int getUpdateCount() {
-        return updateCount;
-    }
-
-
     @Override
     protected String handleParameter(final String name,
                                      final boolean expression, boolean jdbcParam) {
@@ -214,7 +207,6 @@ class SqlExecutor extends SqlParserBase implements Closeable {
     private void logExecutedStatement(final String sql, final List<?> parameters, final int updateCount) {
         counter.statements++;
         if (updateCount > 0) {
-            this.updateCount += updateCount;
             connection.addUpdateCount(updateCount);
         }
         SQLWarning warnings = null;

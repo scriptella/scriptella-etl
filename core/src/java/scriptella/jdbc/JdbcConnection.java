@@ -225,27 +225,27 @@ public class JdbcConnection extends AbstractConnection implements NativeConnecti
         }
     }
 
-    public void executeScript(Resource scriptContent, ParametersCallback parametersCallback) {
-        SqlExecutor s = resourcesMap.get(scriptContent);
-        if (s == null) {
-            resourcesMap.put(scriptContent, s = new SqlExecutor(scriptContent, this));
+    private SqlExecutor getExecutor(Resource resource) {
+        SqlExecutor executor = resourcesMap.get(resource);
+        if (executor == null) {
+            executor = new SqlExecutor(resource, this);
+            resourcesMap.put(resource, executor);
         }
-        s.setSubstitution(substitution);
-        s.execute(parametersCallback);
+        return executor;
+    }
+
+    public void executeScript(Resource scriptContent, ParametersCallback parametersCallback) {
+        SqlExecutor executor = getExecutor(scriptContent);
+        executor.setSubstitution(substitution);
+        executor.execute(parametersCallback);
     }
 
     public void executeQuery(Resource queryContent, ParametersCallback parametersCallback, QueryCallback queryCallback) {
-    	SqlExecutor q = resourcesMap.get(queryContent);
-        if (q == null) {
-            resourcesMap.put(queryContent, q = new SqlExecutor(queryContent, this));
-        }
+        SqlExecutor executor = getExecutor(queryContent);
         if (flushBeforeQuery) {
-        	flush();
+            flush();
         }
-        q.execute(parametersCallback, queryCallback);
-        if (q.getUpdateCount() < 0) {
-            throw new JdbcException("SQL query cannot make updates");
-        }
+        executor.execute(parametersCallback, queryCallback);
     }
 
     /**

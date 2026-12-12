@@ -98,6 +98,8 @@ public class CsvConnection extends AbstractTextConnection {
             executeScript(r, parametersCallback);
         } catch (IOException e) {
             throw new CsvProviderException("Cannot output CSV script.", e);
+        } finally {
+            CsvQuery.closeSilently(r);
         }
     }
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+* Fixed CSV reader resource leaks during script execution and query compilation.
+
+### Changed
+
+* Improved CSV export performance for fields requiring quote or escape handling.
+
 ## [1.8.0]
 
 ### Added

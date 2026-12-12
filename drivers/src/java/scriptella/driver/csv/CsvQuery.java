@@ -55,8 +55,11 @@ public class CsvQuery implements ParametersCallback {
     public CsvQuery(CSVReader queryReader, PropertiesSubstitutor substitutor, CsvConnectionParameters csvParams) {
         this.substitutor = substitutor;
         this.csvParams = csvParams;
-        compileQueries(queryReader);
-        closeSilently(queryReader);
+        try {
+            compileQueries(queryReader);
+        } finally {
+            closeSilently(queryReader);
+        }
     }
 
     /**
@@ -72,22 +75,21 @@ public class CsvQuery implements ParametersCallback {
             columnsMap = parseHeader(reader);
             String[] r;
             final boolean trimLines = csvParams.isTrimLines();
-            //BUG-52570 Currently trimming is done after the lines is parsed as CSV.
-            //This is wrong, because leading whitespaces confuses parser, i.e. quoted values are not recognized
-            //The solution is to wrap reader with a trimming BufferedReader
+            // BUG-52570: Trimming happens after parsing, so leading whitespace
+            // can still prevent the parser from recognizing quoted fields.
             while ((r = (trimLines ? trim(reader.readNext()) : reader.readNext())) != null) {
                 if (rowMatches(r)) {
                     processRow(queryCallback, r);
                 }
             }
-        } finally { //clean up
+        } finally {
             closeSilently(reader);
+            columnsMap = null;
+            row = null;
         }
         if (patterns != null) {
             counter.statements += patterns.length;
         }
-        columnsMap = null;
-        row = null;
     }
 
     protected ColumnsMap parseHeader(CSVReader reader) throws IOException {
@@ -155,7 +157,7 @@ public class CsvQuery implements ParametersCallback {
 
     /**
      * Processes the current row.
-     * <p>This template method may be used for customizations by sublasses.
+     * <p>This template method may be used for customizations by subclasses.
      *
      * @param queryCallback query callback to use.
      * @param r             row to pass as current parameters callback.
@@ -170,7 +172,6 @@ public class CsvQuery implements ParametersCallback {
      *
      * @param r CSV reader for query text.
      */
-    @SuppressWarnings("unchecked")
     void compileQueries(final CSVReader r) {
         List<String[]> patternList;
         try {
@@ -195,7 +196,7 @@ public class CsvQuery implements ParametersCallback {
                     }
                 }
             }
-            if (patterns != null) { //if the line has at least on not empty pattern
+            if (patterns != null) {
                 if (res == null) {
                     res = new ArrayList<Pattern[]>();
                 }
