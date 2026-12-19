@@ -19,12 +19,44 @@ import junit.framework.TestCase;
 import scriptella.driver.csv.opencsv.CSVReader;
 import scriptella.driver.csv.opencsv.CSVWriter;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.util.Arrays;
 
 public class CsvCodecTest extends TestCase {
+    public void testSkipStopsAtEndOfInput() throws IOException {
+        final int[] reads = {0};
+        BufferedReader input = new BufferedReader(new StringReader("header\n")) {
+            @Override
+            public String readLine() throws IOException {
+                reads[0]++;
+                return super.readLine();
+            }
+        };
+        try (CSVReader reader = new CSVReader(input, ',', '"', 1000)) {
+            assertTrue(reader.readAll().isEmpty());
+            assertNull(reader.readNext());
+            assertEquals(2, reads[0]);
+        }
+        try (CSVReader reader = new CSVReader(new StringReader(""), ',', '"', 1000)) {
+            assertNull(reader.readNext());
+            assertTrue(reader.readAll().isEmpty());
+        }
+        for (int skip = -1; skip <= 2; skip++) {
+            try (CSVReader reader = new CSVReader(new StringReader("a\nb\n"), ',', '"', skip)) {
+                if (skip <= 0) {
+                    assertEquals("a", reader.readNext()[0]);
+                }
+                if (skip < 2) {
+                    assertEquals("b", reader.readNext()[0]);
+                }
+                assertNull(reader.readNext());
+            }
+        }
+    }
+
     public void testEmptyFieldsAndFreshRows() throws IOException {
         try (CSVReader reader = new CSVReader(new StringReader(";b;;c;\n;b;;c;\n\n\"a\nb\";c\n"), ';')) {
             String[] first = reader.readNext();

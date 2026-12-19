@@ -91,6 +91,56 @@ public class StatementCacheResourceTest extends TestCase {
         }
     }
 
+    public void testUncachedStatementStaysOpenUntilRelease() throws SQLException {
+        try (Connection connection = DriverManager.getConnection("jdbc:h2:mem:uncached", "sa", "");
+             StatementCache cache = new StatementCache(connection, 0, 0, 0)) {
+            StatementWrapper<?> wrapper = cache.prepare("select ?", Collections.<Object>singletonList(1));
+            assertFalse(wrapper.statement.isClosed());
+            cache.releaseStatement(wrapper);
+            assertTrue(wrapper.statement.isClosed());
+        }
+    }
+
+    public void testStatementOwnershipOnBindingFailure() throws SQLException {
+        for (int size : new int[]{0, 1}) {
+            for (Exception failure : new Exception[]{new SQLException("binding failed"),
+                    new UnsupportedOperationException("binding unsupported")}) {
+                final int[] closed = {0};
+                PreparedStatement statement = new ProxyAdapter<PreparedStatement>(PreparedStatement.class) {
+                    public void setObject(int index, Object value) throws SQLException {
+                        if (failure instanceof SQLException) {
+                            throw (SQLException) failure;
+                        }
+                        throw (RuntimeException) failure;
+                    }
+
+                    public void close() {
+                        closed[0]++;
+                        if (size == 0 && failure instanceof SQLException) {
+                            throw new IllegalStateException("cleanup failed");
+                        }
+                    }
+                }.getProxy();
+                Connection connection = new ProxyAdapter<Connection>(Connection.class) {
+                    public PreparedStatement prepareStatement(String sql) {
+                        return statement;
+                    }
+                }.getProxy();
+                StatementCache cache = new StatementCache(connection, size, 0, 0);
+                try {
+                    cache.prepare("select ?", Collections.<Object>singletonList(1));
+                    fail("Expected binding failure");
+                } catch (SQLException | RuntimeException expected) {
+                    assertSame(failure, expected);
+                    assertEquals(size == 0 ? 1 : 0, closed[0]);
+                } finally {
+                    cache.close();
+                }
+                assertEquals(1, closed[0]);
+            }
+        }
+    }
+
     public void testFailedFetchSizeClosesStatement() throws SQLException {
         for (boolean prepared : new boolean[]{false, true}) {
             for (Exception failure : new Exception[]{new SQLException("fetch size rejected"),

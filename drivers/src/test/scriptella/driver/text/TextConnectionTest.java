@@ -22,10 +22,60 @@ import scriptella.spi.ConnectionParameters;
 import scriptella.spi.MockDriverContext;
 import scriptella.spi.MockParametersCallbacks;
 
+import java.io.IOException;
+import java.io.Reader;
+import java.io.StringReader;
+
 /**
  * Tests for {@link scriptella.driver.text.TextConnection}.
  */
 public class TextConnectionTest extends AbstractTestCase {
+    public void testInputClosedOnQueryFailure() {
+        final int[] closed = {0};
+        TextConnection connection = new TextConnection() {
+            @Override
+            protected Reader newInputReader() {
+                return new StringReader("row") {
+                    @Override
+                    public void close() {
+                        closed[0]++;
+                        super.close();
+                    }
+                };
+            }
+        };
+        IOException failure = new IOException("query unavailable");
+        try {
+            connection.executeQuery(() -> {
+                throw failure;
+            }, MockParametersCallbacks.NULL, row -> fail());
+            fail("Expected query open failure");
+        } catch (TextProviderException expected) {
+            assertSame(failure, expected.getCause());
+        }
+        assertEquals(1, closed[0]);
+
+        RuntimeException error = new IllegalStateException();
+        try {
+            connection.executeQuery(() -> {
+                throw error;
+            }, MockParametersCallbacks.NULL, row -> fail());
+            fail("Expected unchecked open failure");
+        } catch (IllegalStateException expected) {
+            assertSame(error, expected);
+        }
+        assertEquals(2, closed[0]);
+        try {
+            connection.executeQuery(new StringResource(".*"), MockParametersCallbacks.NULL, row -> {
+                throw error;
+            });
+            fail("Expected callback failure");
+        } catch (IllegalStateException expected) {
+            assertSame(error, expected);
+        }
+        assertEquals(3, closed[0]);
+    }
+
     /**
      * Test console output
      */

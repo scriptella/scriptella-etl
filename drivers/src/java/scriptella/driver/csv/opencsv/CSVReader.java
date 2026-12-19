@@ -160,17 +160,21 @@ public class CSVReader implements Closeable {
      *             if bad things happen during the read
      */
     private String getNextLine() throws IOException {
-    	if (!this.linesSkiped) {
+        if (!hasNext) {
+            return null;
+        }
+        if (!linesSkiped) {
             for (int i = 0; i < skipLines; i++) {
-                br.readLine();
+                if (br.readLine() == null) {
+                    hasNext = false;
+                    return null;
+                }
             }
-            this.linesSkiped = true;
+            linesSkiped = true;
         }
         String nextLine = br.readLine();
-        if (nextLine == null) {
-            hasNext = false;
-        }
-        return hasNext ? nextLine : null;
+        hasNext = nextLine != null;
+        return nextLine;
     }
 
     /**

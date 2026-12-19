@@ -123,10 +123,7 @@ class TextQueryExecutor implements ParametersCallback {
         Matcher[] matchers = new Matcher[qCount];
 
         LineIterator it = new LineIterator(reader, ps, textParams.isTrimLines());
-        //Skip a specified number of lines
-        for (int i = textParams.getSkipLines(); i > 0  && it.hasNext(); i--) {
-            it.next();
-        }
+        it.skip(textParams.getSkipLines());
         while (it.hasNext()) {
             String line = it.next();
             for (int i = 0; i < qCount; i++) {

@@ -98,8 +98,16 @@ class StatementCache implements Closeable {
             sw.close(); //closing unused statement
             put(sql, sw = prepare(sql));
         }
-        sw.setParameters(params);
-        return sw;
+        try {
+            sw.setParameters(params);
+            return sw;
+        } catch (SQLException | RuntimeException | Error failure) {
+            // An uncached wrapper cannot be released by the caller until prepare returns.
+            if (map == null) {
+                IOUtils.closeSilently(sw);
+            }
+            throw failure;
+        }
     }
 
     /**

@@ -91,16 +91,13 @@ public class TextConnection extends AbstractTextConnection {
         } catch (IOException e) {
             throw new TextProviderException("Cannot open a text file for reading", e);
         }
-        Reader q;
+        Reader q = null;
         try {
             q = queryContent.open();
+            new TextQueryExecutor(q, new PropertiesSubstitutor(parametersCallback), getConnectionParameters())
+                    .execute(in, queryCallback, counter);
         } catch (IOException e) {
             throw new TextProviderException("Cannot read a text query", e);
-        }
-
-        try {
-            new TextQueryExecutor(q, new PropertiesSubstitutor(parametersCallback), getConnectionParameters()).
-                    execute(in, queryCallback, counter);
         } finally {
             IOUtils.closeSilently(q);
             IOUtils.closeSilently(in);
