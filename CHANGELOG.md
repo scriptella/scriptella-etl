@@ -8,6 +8,10 @@
 
 ### Changed
 
+* Updated OKF knowledge files to reflect current CLI capabilities and database
+  compatibility. Thanks to [@awhitford](https://github.com/awhitford), maker of
+  [OKForest](https://www.okforest.ai/), for identifying the documentation gaps
+  and contributing the update ([#94](https://github.com/scriptella/scriptella-etl/pull/94)).
 * Improved CSV export performance for fields requiring quote or escape handling.
 
 ## [1.8.0]
