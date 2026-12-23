@@ -1,12 +1,15 @@
 ---
 type: Compatibility reference
-title: Scriptella JDBC support and 1.5 validation baseline
-description: Scriptella supports JDBC databases broadly, with a smaller documented baseline for explicitly maintained and validated 1.5 combinations.
+title: Scriptella JDBC support and tested databases
+description: Scriptella supports JDBC databases broadly, with a smaller documented set of tested server and driver combinations.
 tags: [scriptella, databases, jdbc, compatibility, validation]
 sources:
   - id: compatibility
     resource: https://github.com/scriptella/scriptella-etl/blob/master/docs/core-database-compatibility.md
     title: Core database compatibility
+  - id: sqlite
+    resource: https://github.com/scriptella/scriptella-etl/blob/master/docs/sqlite.md
+    title: SQLite guide
   - id: changelog
     resource: https://github.com/scriptella/scriptella-etl/blob/master/CHANGELOG.md
     title: Scriptella changelog
@@ -24,37 +27,40 @@ convenient aliases for a number of databases, including both commonly used and
 more specialized databases. These aliases are conveniences rather than the
 boundary of Scriptella's JDBC support.
 
-# Scriptella 1.5 validation baseline
+# Tested databases
 
-The following table records the database/driver combinations for which the
-project currently maintains explicit modern compatibility guidance and
-release-validation evidence. It is intentionally qualified evidence, not a
-simple supported/unsupported boolean and not an industry certification.
+The following table records the server and driver combinations for which the
+project maintains compatibility guidance and validation evidence. It is
+qualified evidence, not a simple supported/unsupported boolean and not an
+industry certification.
 
-| Database | Scriptella alias | Preferred JDBC class | Canonical JDBC URL prefix | Validation target/evidence | Support/validation status |
+| Database | Scriptella alias | Preferred JDBC class | Canonical JDBC URL prefix | Tested server and JDBC driver | Validation scope |
 | --- | --- | --- | --- | --- | --- |
-| PostgreSQL | `postgresql` | `org.postgresql.Driver` | `jdbc:postgresql:` | pgJDBC `42.7.13` / PostgreSQL `17.11`; full packaged-distribution matrix passed | Tested for Scriptella 1.5 |
-| MariaDB | `mariadb` | `org.mariadb.jdbc.Driver` | `jdbc:mariadb:` | MariaDB Connector/J `3.5.7` / MariaDB `11.8.8`; full packaged-distribution matrix passed | Tested for Scriptella 1.5 |
-| MySQL | `mysql` | `com.mysql.cj.jdbc.Driver` | `jdbc:mysql:` | MySQL Connector/J `26.7.0` / MySQL `8.4.11`; one targeted packaged lane passed connection, parameterized write/read, migration, commit, and rollback checks | Targeted 1.5 lane; not a broad compatibility matrix |
-| Oracle Database | `oracle` | `oracle.jdbc.OracleDriver` | `jdbc:oracle:` | No real-server matrix selected | Provisional; adapter/smoke coverage exists |
-| Microsoft SQL Server | `mssql` | `com.microsoft.sqlserver.jdbc.SQLServerDriver` | `jdbc:sqlserver:` | No real-server matrix selected | Provisional; adapter/smoke coverage exists |
+| PostgreSQL | `postgresql` | `org.postgresql.Driver` | `jdbc:postgresql:` | PostgreSQL `17.11` / pgJDBC `42.7.13` | 1.7.0 packaged JDBC contract; 1.8.0 Testcontainers ETL copy and rollback |
+| MariaDB | `mariadb` | `org.mariadb.jdbc.Driver` | `jdbc:mariadb:` | MariaDB `11.8.8` / Connector/J `3.5.7` | 1.7.0 packaged JDBC contract; 1.8.0 Testcontainers ETL copy and rollback |
+| MySQL | `mysql` | `com.mysql.cj.jdbc.Driver` | `jdbc:mysql:` | MySQL `8.4.11` / Connector/J `26.7.0` | 1.7.0 targeted packaged JDBC contract for one server and driver pair |
+| Oracle Database | `oracle` | `oracle.jdbc.OracleDriver` | `jdbc:oracle:` | Oracle Free `23.26.2` / ojdbc17 `23.26.3.0.0` | 1.8.0 Testcontainers ETL copy and rollback |
+| Microsoft SQL Server | `mssql` | `com.microsoft.sqlserver.jdbc.SQLServerDriver` | `jdbc:sqlserver:` | SQL Server `2022-CU26` on Linux / mssql-jdbc `13.6.0.jre11` | 1.8.0 Testcontainers ETL copy and rollback |
+| SQLite | `sqlite` | `org.sqlite.JDBC` | `jdbc:sqlite:` | SQLite `3.53.4` bundled with Xerial SQLite JDBC `3.53.4.0` | 1.8.0 file-backed JDBC tests, including binary and raw values |
 
-“Tested for Scriptella 1.5” means the recorded practical matrix passed for the
-listed server and driver versions. “Targeted 1.5 lane” means one recorded
-server/driver contract passed and does not imply a broad MySQL compatibility
-matrix. “Provisional” means adapter or smoke coverage exists without a passed
-real-server contract.
+Each result covers the listed server and driver versions and the named scope
+only. The MySQL result does not imply a broad MySQL compatibility matrix. The
+SQLite result covers ordinary work on a database file; high-precision NUMERIC
+and REAL values can lose precision.
 
-This table records tested and maintained compatibility evidence. It is not an
-exhaustive list of databases Scriptella can use.
+This table covers general JDBC and ETL compatibility. The schema and migration
+generators have their own tested directions and driver versions, recorded under
+[migration certification](https://github.com/scriptella/scriptella-etl/blob/master/docs/core-database-compatibility.md#migration-certification).
+
+This table is not an exhaustive list of databases Scriptella can use.
 
 # Other JDBC databases
 
 Other JDBC databases, including databases for which Scriptella has existing
-built-in adapters, may be used outside this validation matrix. For example,
+built-in adapters, may be used outside this table. For example,
 the `scriptella-drivers` module includes adapters for H2, DB2, CUBRID, Derby,
 AS/400, Sybase, and others. A database does not need to appear in the
-Scriptella 1.5 validation table to be usable through JDBC. For a database
+tested databases table to be usable through JDBC. For a database
 without a convenient alias, supply its compatible vendor JDBC driver and fully
 qualified driver class through the normal [provider model](providers.md).
 

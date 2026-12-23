@@ -62,5 +62,5 @@ Applications can supply third-party providers, vendor JDBC drivers, and other
 provider dependencies separately through the application classpath or a
 connection's `classpath` configuration.
 
-See [JDBC support and the 1.5 validation baseline](jdbc.md) for the narrower
+See [JDBC support and tested databases](jdbc.md) for the narrower
 database-specific contract.

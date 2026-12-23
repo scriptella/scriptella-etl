@@ -12,7 +12,7 @@ knowledge tools that work with Scriptella's existing XML + SQL/script model.
 * [Scriptella project](project.md) - Product scope, philosophy, Java baseline, and module roles.
 * [Scriptella ETL model](etl-model.md) - Connections, queries, scripts, row context, and value binding.
 * [Scriptella providers and connections](providers.md) - Provider-backed endpoints, representative integration families, lookup, and extension points.
-* [Scriptella JDBC support and 1.5 validation baseline](jdbc.md) - General JDBC access plus qualified validation evidence for maintained combinations.
+* [Scriptella JDBC support and tested databases](jdbc.md) - General JDBC access plus qualified validation evidence for tested combinations.
 * [Scriptella command-line interface](cli.md) - Invocation, options, exit statuses, static checking, and output boundaries.
 * [Scriptella knowledge and execution security](security.md) - Credential handling, redaction, and publication boundaries.
 
