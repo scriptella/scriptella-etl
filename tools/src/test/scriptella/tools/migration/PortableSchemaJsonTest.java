@@ -106,6 +106,24 @@ public class PortableSchemaJsonTest extends TestCase {
                 "$.tables[0].columns[0].type.family");
     }
 
+    public void testOptionalVersionOneUniqueKeys() throws Exception {
+        String document = """
+                {"formatVersion":1, "source":{"dialect":"mysql"}, "diagnostics":[],
+                 "tables":[{"name":{"name":"items"}, "primaryKey":null, "foreignKeys":[],
+                 "columns":[{"name":"id","type":{"family":"integer"}},
+                            {"name":"tenant","type":{"family":"integer"}}]%s}]}
+                """;
+        assertTrue(read(document.formatted("")).tables().get(0).uniqueKeys().isEmpty());
+        String keys = ",\"uniqueKeys\":[{\"name\":\"pair\",\"columns\":[\"tenant\",\"id\"]}]";
+        var schema = read(document.formatted(keys));
+        assertEquals(List.of(new UniqueKey("pair", List.of("tenant", "id"))), schema.tables().get(0).uniqueKeys());
+        var output = new ByteArrayOutputStream();
+        PortableSchemaJson.write(schema, output);
+        assertEquals(schema, read(output.toString(StandardCharsets.UTF_8)));
+        rejects(document.formatted(keys.replace("tenant", "missing")), "unknown key column missing");
+        rejects(document.formatted(keys.replace("tenant", "id")), "duplicate unique key column");
+    }
+
     public void testValidatesForeignKeySequenceUnlessMarkedAmbiguous() throws Exception {
         String document = """
                 {

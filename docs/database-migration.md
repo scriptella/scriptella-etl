@@ -248,6 +248,27 @@ counter after larger positive explicit IDs. Review the next value after
 loading and check any special handling for zero IDs. For MySQL-to-PostgreSQL,
 configure automatic ID allocation separately if needed.
 
+**Upcoming in 1.9.0** — For MySQL to PostgreSQL, `create-schema` emits
+`UNIQUE` constraints for ordinary single-column and composite B-tree keys
+in source key order. PostgreSQL assigns the constraint names. Review the
+SQL comments for omitted keys, including prefix and expression indexes.
+If MySQL cannot supply the required `INFORMATION_SCHEMA.STATISTICS` fields,
+check all unique keys manually. An empty result produces no unique constraints
+or warning. Inspection can detect gaps in the reported column sequence, but
+cannot detect a missing index or missing trailing columns. Compare the DDL
+with the source definitions if metadata visibility is limited. Connection
+failures and unexpected SQL errors stop inspection.
+
+Keys covering exactly the primary key columns are skipped even if their order
+differs. Add a separate index if queries rely on that order. Version 1
+inspection snapshots may now include an optional `uniqueKeys` list per table.
+
+Check collation and case sensitivity before loading. For example, a MySQL
+key that treats `Sales` and `sales` as equal may allow both after migration.
+PostgreSQL's default `UNIQUE` allows repeated keys when any key column is
+NULL. Verify that this matches the intended behavior. Review secondary
+indexes and foreign keys referencing non-primary keys separately.
+
 Same-engine MySQL retains fractional `DATETIME`, `TIMESTAMP`
 and `TIME` in the tested cases. The PostgreSQL/MySQL and PostgreSQL/MariaDB
 lanes also preserve unzoned `TIME` for representable values at sufficient

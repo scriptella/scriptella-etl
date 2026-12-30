@@ -55,6 +55,36 @@ public class SchemaDdlRendererTest extends TestCase {
         assertTrue(ddl.diagnostics().stream().anyMatch(note -> note.contains("ambiguous metadata")));
     }
 
+    public void testUniqueKeysCannotDuplicatePrimaryKeyOrLoseColumns() {
+        var generated = new Column("computed", 2, id().type(), true, null, false, true);
+        var table = new Table(new TableName("app", null, "items"), List.of(id(), generated),
+                new PrimaryKey("PRIMARY", List.of("id")), List.of(), List.of(
+                new UniqueKey("backing", List.of("id")),
+                new UniqueKey("derived", List.of("id", "computed")),
+                new UniqueKey("incomplete", List.of("id", "missing"))));
+        var schema = new PortableSchema(Dialect.MYSQL, List.of(table), List.of());
+        String sql = SchemaDdlRenderer.render(schema, Dialect.POSTGRESQL).sql();
+        assertFalse(sql.contains("UNIQUE ("));
+        assertTrue(sql.contains("backing omitted (duplicates primary key)"));
+        assertTrue(sql.contains("derived omitted"));
+        assertTrue(sql.contains("incomplete omitted"));
+    }
+
+    public void testReorderedPrimaryKeyIsRedundantButOtherUniqueKeysKeepTheirOrder() {
+        var tenant = new Column("tenant", 2, id().type(), false, null, false, false);
+        var code = new Column("code", 3, id().type(), true, null, false, false);
+        var table = new Table(new TableName("app", null, "items"), List.of(id(), tenant, code),
+                new PrimaryKey("PRIMARY", List.of("id", "tenant")), List.of(), List.of(
+                new UniqueKey("reverse", List.of("tenant", "id")),
+                new UniqueKey("by_code", List.of("code", "tenant"))));
+        var schema = new PortableSchema(Dialect.MYSQL, List.of(table), List.of());
+        String sql = SchemaDdlRenderer.render(schema, Dialect.POSTGRESQL).sql();
+        assertTrue(sql.contains("PRIMARY KEY (\"id\", \"tenant\")"));
+        assertTrue(sql.contains("reverse omitted (duplicates primary key)"));
+        assertFalse(sql.contains("UNIQUE (\"tenant\", \"id\")"));
+        assertTrue(sql.contains("UNIQUE (\"code\", \"tenant\")"));
+    }
+
     public void testOracleRendersNativeDeleteActionsAndDiagnosesUnsupportedUpdates() {
         var parent = new TableName(null, "APP", "parent");
         var child = new TableName(null, "APP", "child");

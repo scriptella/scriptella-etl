@@ -129,7 +129,58 @@ public class JdbcSchemaInspectorTest extends TestCase {
         }
     }
 
-    public void testMySqlCatalogLookupPropagatesConnectionFailures() throws Exception {
+    public void testMySqlUniqueKeysRequireCompleteWholeColumns() throws Exception {
+        try (var db = DriverManager.getConnection("jdbc:h2:mem:unique-keys");
+             var sql = db.createStatement()) {
+            sql.execute("CREATE TABLE EVENTS (ID INT PRIMARY KEY, \"select\" VARCHAR(20), \"a\"\"b\" INT, TENANT INT)");
+            String indexes = """
+                    SELECT CAST(? AS VARCHAR) AS TABLE_SCHEMA, CAST(? AS VARCHAR) AS TABLE_NAME, parts.*
+                    FROM (VALUES
+                        ('PRIMARY', 1, 'ID', NULL, 'BTREE', NULL),
+                        ('by_name', 1, 'select', NULL, 'BTREE', NULL),
+                        ('by_pair', 1, 'TENANT', NULL, 'BTREE', NULL),
+                        ('by_pair', 2, 'a"b', NULL, 'BTREE', NULL),
+                        ('expr', 1, 'TENANT', NULL, 'BTREE', NULL),
+                        ('expr', 2, NULL, NULL, 'BTREE', 'lower(name)'),
+                        ('prefix', 1, 'TENANT', NULL, 'BTREE', NULL),
+                        ('prefix', 2, 'select', 3, 'BTREE', NULL),
+                        ('gap', 1, 'TENANT', NULL, 'BTREE', NULL),
+                        ('gap', 3, 'select', NULL, 'BTREE', NULL),
+                        ('missing', 1, NULL, NULL, 'BTREE', NULL)
+                    ) parts(INDEX_NAME, SEQ_IN_INDEX, COLUMN_NAME, SUB_PART, INDEX_TYPE, EXPRESSION)
+                    """;
+            var unavailable = new SQLFeatureNotSupportedException();
+            var schema = inspectMySqlFamily(db, "MySQL", unavailable, null, indexes, null);
+            assertEquals(List.of(new UniqueKey("by_name", List.of("select")),
+                    new UniqueKey("by_pair", List.of("TENANT", "a\"b"))), schema.tables().get(0).uniqueKeys());
+            var ddl = SchemaDdlRenderer.render(schema, Dialect.POSTGRESQL).sql();
+            assertTrue(ddl, ddl.contains("UNIQUE (\"select\")"));
+            assertTrue(ddl, ddl.contains("UNIQUE (\"TENANT\", \"a\"\"b\")"));
+            assertEquals(2, ddl.split("UNIQUE \\(").length - 1);
+            assertTrue(ddl.contains("expr omitted (expression index)"));
+            assertTrue(ddl.contains("prefix omitted (prefix index)"));
+            assertTrue(ddl.contains("gap omitted (ambiguous index metadata)"));
+            assertTrue(ddl.contains("missing omitted (ambiguous index metadata)"));
+            assertTrue(ddl.contains("collation") && ddl.contains("NULL semantics"));
+            var fallback = inspectMySqlFamily(db, "MySQL", unavailable, null);
+            assertTrue(fallback.tables().get(0).uniqueKeys().isEmpty());
+            assertTrue(fallback.diagnostics().stream().anyMatch(note -> note.contains("STATISTICS unavailable")));
+        }
+    }
+
+    public void testEmptyMySqlStatisticsDoesNotInferUniqueKeysFromJdbc() throws Exception {
+        try (var db = DriverManager.getConnection("jdbc:h2:mem:empty-statistics");
+             var sql = db.createStatement()) {
+            sql.execute("CREATE TABLE EVENTS (ID INT PRIMARY KEY, LABEL VARCHAR(20) UNIQUE)");
+            String empty = "SELECT CAST(? AS VARCHAR) AS TABLE_SCHEMA, CAST(? AS VARCHAR) AS TABLE_NAME WHERE 1 = 0";
+            var schema = inspectMySqlFamily(db, "MySQL", new SQLFeatureNotSupportedException(), null, empty, null);
+            assertTrue(schema.tables().get(0).uniqueKeys().isEmpty());
+            assertFalse(schema.diagnostics().stream().anyMatch(note -> note.contains("unique key")));
+            assertFalse(SchemaDdlRenderer.render(schema, Dialect.POSTGRESQL).sql().contains("UNIQUE ("));
+        }
+    }
+
+    public void testMySqlCatalogLookupsPropagateConnectionAndUnexpectedFailures() throws Exception {
         try (var db = DriverManager.getConnection("jdbc:h2:mem:catalog-connection");
              var sql = db.createStatement()) {
             sql.execute("CREATE TABLE EVENTS (ID INT PRIMARY KEY)");
@@ -140,7 +191,13 @@ public class JdbcSchemaInspectorTest extends TestCase {
                     new SQLException("Unexpected query error", "HY000"))) {
                 try {
                     inspectMySqlFamily(db, "MySQL", failure, null);
-                    fail("Expected catalog lookup failure to propagate");
+                    fail("Expected column lookup failure to propagate");
+                } catch (SQLException e) {
+                    assertSame(failure, e);
+                }
+                try {
+                    inspectMySqlFamily(db, "MySQL", new SQLFeatureNotSupportedException(), null, null, failure);
+                    fail("Expected unique key lookup failure to propagate");
                 } catch (SQLException e) {
                     assertSame(failure, e);
                 }
@@ -150,6 +207,12 @@ public class JdbcSchemaInspectorTest extends TestCase {
 
     private static PortableSchema inspectMySqlFamily(Connection db, String product, SQLException failure,
                                                      String catalogQuery) throws SQLException {
+        return inspectMySqlFamily(db, product, failure, catalogQuery, null, new SQLFeatureNotSupportedException());
+    }
+
+    private static PortableSchema inspectMySqlFamily(Connection db, String product, SQLException failure,
+                                                     String catalogQuery, String indexQuery,
+                                                     SQLException indexFailure) throws SQLException {
         DatabaseMetaData metadata = db.getMetaData();
         var mysqlMetadata = (DatabaseMetaData) Proxy.newProxyInstance(JdbcSchemaInspectorTest.class.getClassLoader(),
                 new Class<?>[]{DatabaseMetaData.class}, (proxy, method, args) ->
@@ -165,6 +228,13 @@ public class JdbcSchemaInspectorTest extends TestCase {
                             throw failure;
                         }
                         return db.prepareStatement(catalogQuery);
+                    }
+                    if (method.getName().equals("prepareStatement")
+                            && args[0].toString().contains("INFORMATION_SCHEMA.STATISTICS")) {
+                        if (indexFailure != null) {
+                            throw indexFailure;
+                        }
+                        return db.prepareStatement(indexQuery);
                     }
                     return invoke(db, method, args);
                 });

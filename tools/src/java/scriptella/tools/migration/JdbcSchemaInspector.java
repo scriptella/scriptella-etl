@@ -130,10 +130,12 @@ public final class JdbcSchemaInspector {
                     diagnostics.add(table + " references a table outside the selection: " + key.target());
                 }
             }
-            tables.add(new Table(table, columns, primaryKey, foreignKeys));
             if (firstNote < diagnostics.size()) {
                 tableDiagnostics.put(table, List.copyOf(diagnostics.subList(firstNote, diagnostics.size())));
             }
+            // Unique key omissions concern DDL only. Keep them out of ETL load diagnostics.
+            List<UniqueKey> uniqueKeys = dialect == Dialect.MYSQL ? mysqlUniqueKeys(table, columns) : List.of();
+            tables.add(new Table(table, columns, primaryKey, foreignKeys, uniqueKeys));
         }
         return new Inspection(new PortableSchema(dialect, tables, diagnostics), productName, unmatchedNotes,
                 java.util.Collections.unmodifiableMap(tableDiagnostics));
@@ -251,8 +253,83 @@ public final class JdbcSchemaInspector {
         }
     }
 
+    private static String mysqlDatabase(TableName table) {
+        return table.catalog() == null || table.catalog().isEmpty() ? table.schema() : table.catalog();
+    }
+
+    private record IndexPart(int position, String column, String problem) {
+    }
+
+    // JDBC getIndexInfo cannot rule out prefix keys. MySQL has no filtered indexes.
+    private List<UniqueKey> mysqlUniqueKeys(TableName table, List<Column> columns) throws SQLException {
+        String database = mysqlDatabase(table);
+        if (database == null || database.isEmpty()) {
+            diagnostics.add(table + " unique keys omitted (unknown MySQL database).");
+            return List.of();
+        }
+        Map<String, List<IndexPart>> indexes = new LinkedHashMap<>();
+        try (var query = connection.prepareStatement("""
+                SELECT TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX, COLUMN_NAME, SUB_PART, INDEX_TYPE, EXPRESSION
+                FROM INFORMATION_SCHEMA.STATISTICS
+                WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND NON_UNIQUE = 0
+                ORDER BY INDEX_NAME, SEQ_IN_INDEX
+                """)) {
+            query.setString(1, database);
+            query.setString(2, table.name());
+            try (var rows = query.executeQuery()) {
+                while (rows.next()) {
+                    String name = rows.getString("INDEX_NAME");
+                    if (!database.equals(rows.getString("TABLE_SCHEMA"))
+                            || !table.name().equals(rows.getString("TABLE_NAME")) || "PRIMARY".equals(name)) {
+                        continue;
+                    }
+                    String problem = null;
+                    if (rows.getString("EXPRESSION") != null) {
+                        problem = "expression index";
+                    } else if (integer(rows, "SUB_PART") != null) {
+                        problem = "prefix index";
+                    } else if (!"BTREE".equalsIgnoreCase(rows.getString("INDEX_TYPE"))) {
+                        problem = "unsupported index type";
+                    }
+                    indexes.computeIfAbsent(name, ignored -> new ArrayList<>()).add(
+                            new IndexPart(rows.getInt("SEQ_IN_INDEX"), rows.getString("COLUMN_NAME"), problem));
+                }
+            }
+        } catch (SQLException e) {
+            if (!catalogMetadataUnavailable(e)) {
+                throw e;
+            }
+            diagnostics.add(table + " unique keys omitted (INFORMATION_SCHEMA.STATISTICS unavailable or unsupported).");
+            return List.of();
+        }
+        List<UniqueKey> result = new ArrayList<>();
+        for (var index : indexes.entrySet()) {
+            String name = index.getKey();
+            List<String> key = new ArrayList<>();
+            String problem = null;
+            for (IndexPart part : index.getValue()) {
+                if (part.problem() != null) {
+                    problem = part.problem();
+                    break;
+                }
+                if (name == null || name.isEmpty() || part.position() != key.size() + 1 || key.contains(part.column())
+                        || columns.stream().noneMatch(column -> column.name().equals(part.column()))) {
+                    problem = "ambiguous index metadata";
+                    break;
+                }
+                key.add(part.column());
+            }
+            if (problem == null) {
+                result.add(new UniqueKey(name, key));
+            } else {
+                diagnostics.add(table + " unique key " + name + " omitted (" + problem + ").");
+            }
+        }
+        return result;
+    }
+
     private Map<String, MySqlColumn> mysqlColumns(TableName table) throws SQLException {
-        String database = table.catalog() == null || table.catalog().isEmpty() ? table.schema() : table.catalog();
+        String database = mysqlDatabase(table);
         if (database == null || database.isEmpty()) {
             reviewJdbcColumnMetadata(table, "JDBC reported no database name for the catalog lookup.");
             return Map.of();

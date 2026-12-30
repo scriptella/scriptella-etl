@@ -107,6 +107,14 @@ public final class PortableSchemaJson {
             writeList(json, "columns", table.primaryKey().columns(), JsonGenerator::writeString);
             json.writeEndObject();
         }
+        if (!table.uniqueKeys().isEmpty()) {
+            writeList(json, "uniqueKeys", table.uniqueKeys(), (out, key) -> {
+                out.writeStartObject();
+                out.writeStringField("name", key.name());
+                writeList(out, "columns", key.columns(), JsonGenerator::writeString);
+                out.writeEndObject();
+            });
+        }
         writeList(json, "foreignKeys", table.foreignKeys(), PortableSchemaJson::writeForeignKey);
         json.writeEndObject();
     }
@@ -184,7 +192,11 @@ public final class PortableSchemaJson {
     private static Table readTable(Object value, String path) throws IOException {
         Fields table = Fields.object(value, path);
         return new Table(readName(table.object("name")), table.list("columns", PortableSchemaJson::readColumn),
-                readPrimaryKey(table), table.list("foreignKeys", PortableSchemaJson::readForeignKey));
+                readPrimaryKey(table), table.list("foreignKeys", PortableSchemaJson::readForeignKey),
+                table.values.containsKey("uniqueKeys") ? table.list("uniqueKeys", (item, keyPath) -> {
+                    Fields key = Fields.object(item, keyPath);
+                    return new UniqueKey(key.identifier("name"), key.list("columns", Fields::identifier));
+                }) : List.of());
     }
 
     private static TableName readName(Fields name) throws IOException {
@@ -356,6 +368,18 @@ public final class PortableSchemaJson {
             for (int j = 0; j < table.columns().size(); j++) {
                 if (!columns.add(table.columns().get(j).name())) {
                     throw invalid(path + ".columns[" + j + "].name", "duplicate column name");
+                }
+            }
+            Set<String> uniqueNames = new HashSet<>();
+            for (int j = 0; j < table.uniqueKeys().size(); j++) {
+                UniqueKey key = table.uniqueKeys().get(j);
+                String keyPath = path + ".uniqueKeys[" + j + "]";
+                if (!uniqueNames.add(key.name())) {
+                    throw invalid(keyPath + ".name", "duplicate unique key name");
+                }
+                validateKeyColumns(key.columns(), columns, keyPath + ".columns");
+                if (new HashSet<>(key.columns()).size() != key.columns().size()) {
+                    throw invalid(keyPath + ".columns", "duplicate unique key column");
                 }
             }
             if (table.primaryKey() != null) {

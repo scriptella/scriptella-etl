@@ -144,15 +144,36 @@ public final class SchemaDdlRenderer {
         if (types.isEmpty()) {
             throw new IllegalArgumentException(table.name() + " has no renderable columns. Review the source types or exclude the table.");
         }
+        Set<String> primaryColumns = Set.of();
         if (table.primaryKey() != null) {
             var key = table.primaryKey().columns();
-            if (key.isEmpty() || new HashSet<>(key).size() != key.size() || !types.keySet().containsAll(key)
+            primaryColumns = new HashSet<>(key);
+            if (key.isEmpty() || primaryColumns.size() != key.size() || !types.keySet().containsAll(key)
                     || key.stream().anyMatch(column -> !target.indexable(types.get(column)))) {
                 throw new IllegalArgumentException(table.name()
                         + " has a primary key with missing, unsupported or ambiguous columns. Review the source key or exclude the table.");
             }
             target.reviewKeySize(table.name() + " primary key", key, types, notes::add);
             definitions.add("PRIMARY KEY (" + identifiers(key) + ")");
+        }
+        for (UniqueKey unique : table.uniqueKeys()) {
+            String label = table.name() + " unique key " + unique.name();
+            List<String> key = unique.columns();
+            Set<String> uniqueColumns = new HashSet<>(key);
+            if (source != Dialect.MYSQL || !(target instanceof PostgreSqlDdlDialect)) {
+                notes.add(label + " omitted (unsupported dialect pair).");
+            } else if (key.isEmpty() || uniqueColumns.size() != key.size() || !types.keySet().containsAll(key)
+                    || key.stream().anyMatch(column -> !target.indexable(types.get(column)))
+                    || columns.stream().anyMatch(column -> Boolean.TRUE.equals(column.generated())
+                            && uniqueColumns.contains(column.name()))) {
+                notes.add(label + " omitted (missing, generated, unsupported or ambiguous columns).");
+            } else if (primaryColumns.equals(uniqueColumns)) {
+                notes.add(label + " omitted (duplicates primary key).");
+            } else {
+                definitions.add("UNIQUE (" + identifiers(key) + ")");
+                notes.add(label + " on " + key + ": review collation, case sensitivity and NULL semantics."
+                        + " PostgreSQL allows multiple NULLs by default.");
+            }
         }
         body.append("CREATE TABLE ").append(target.quote(table.name().name())).append(" (\n    ")
                 .append(String.join(",\n    ", definitions)).append("\n)")

@@ -43,11 +43,16 @@ public record PortableSchema(Dialect dialect, List<Table> tables, List<String> d
     }
 
     public record Table(TableName name, List<Column> columns, PrimaryKey primaryKey,
-                        List<ForeignKey> foreignKeys) {
+                        List<ForeignKey> foreignKeys, List<UniqueKey> uniqueKeys) {
+        public Table(TableName name, List<Column> columns, PrimaryKey primaryKey, List<ForeignKey> foreignKeys) {
+            this(name, columns, primaryKey, foreignKeys, List.of());
+        }
+
         public Table {
             Objects.requireNonNull(name);
             columns = List.copyOf(columns);
             foreignKeys = List.copyOf(foreignKeys);
+            uniqueKeys = List.copyOf(uniqueKeys);
         }
     }
 
@@ -70,6 +75,14 @@ public record PortableSchema(Dialect dialect, List<Table> tables, List<String> d
                              Integer temporalPrecision, Boolean unsigned) {
         public ColumnType {
             Objects.requireNonNull(family);
+        }
+    }
+
+    /** Ordinary, unconditional uniqueness over whole columns in source key order. */
+    public record UniqueKey(String name, List<String> columns) {
+        public UniqueKey {
+            Objects.requireNonNull(name);
+            columns = List.copyOf(columns);
         }
     }
 
