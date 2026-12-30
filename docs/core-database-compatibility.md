@@ -24,6 +24,7 @@ for the separate workflow coverage and driver versions used in migration runs.
 | MySQL | `mysql` | `com.mysql.cj.jdbc.Driver` | `jdbc:mysql:` | MySQL `8.4.11` / Connector/J `26.7.0` | 1.7.0 targeted packaged JDBC contract for one server and driver pair |
 | Oracle Database | `oracle` | `oracle.jdbc.OracleDriver` | `jdbc:oracle:` | Oracle Free `23.26.2` / ojdbc17 `23.26.3.0.0` | 1.8.0 Testcontainers ETL copy and rollback |
 | Microsoft SQL Server | `mssql` | `com.microsoft.sqlserver.jdbc.SQLServerDriver` | `jdbc:sqlserver:` | SQL Server `2022-CU26` on Linux / mssql-jdbc `13.6.0.jre11` | 1.8.0 Testcontainers ETL copy and rollback |
+| [DuckDB](duckdb.md) | automatic | `org.duckdb.DuckDBDriver` | `jdbc:duckdb:` | JDBC 1.5.6.0 and 2.0.1.0 | **Upcoming in 1.9.0** — H2 copy, rollback and CSV to Parquet |
 | SQLite | `sqlite` | `org.sqlite.JDBC` | `jdbc:sqlite:` | SQLite `3.53.4` bundled with Xerial SQLite JDBC `3.53.4.0` | 1.8.0 file-backed JDBC tests, including binary and raw values |
 
 When upgrading to Scriptella 1.5, use current JDBC driver generations. The
@@ -44,6 +45,21 @@ adapter baseline.
 
 These coordinates identify external runtime drivers for users and validation;
 they are not dependencies of the Scriptella product build or distribution.
+
+## JDBC connection properties
+
+**Upcoming in 1.9.0** — Available in source builds.
+
+The generic JDBC adapter keeps these exact, case-sensitive names for Scriptella
+and removes them from the properties passed to the JDBC driver.
+
+* `statement.batchSize`, `statement.cache`, `statement.fetchSize`
+* `statement.separator`, `statement.separator.singleline`, `keepformat`, `substitution`
+* `autocommit.size`, `flushBeforeQuery`
+
+Other names, including `autocommit`, `transaction.isolation` and vendor options
+such as pgJDBC's `reWriteBatchedInserts`, continue to pass through. Individual
+adapters may consume additional settings.
 
 ## Connection classpath examples
 

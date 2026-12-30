@@ -104,6 +104,16 @@ public class GenericDriver extends AbstractScriptellaDriver {
         Properties props = new Properties();
         try {
             props.putAll(params.getProperties());
+            // Strict JDBC drivers reject Scriptella settings. Keep the originals for JdbcConnection.
+            props.remove(JdbcConnection.STATEMENT_BATCH_SIZE);
+            props.remove(JdbcConnection.STATEMENT_CACHE_KEY);
+            props.remove(JdbcConnection.STATEMENT_FETCH_SIZE);
+            props.remove(JdbcConnection.STATEMENT_SEPARATOR_KEY);
+            props.remove(JdbcConnection.STATEMENT_SEPARATOR_SINGLELINE_KEY);
+            props.remove(JdbcConnection.KEEPFORMAT_KEY);
+            props.remove(JdbcConnection.SUBSTITUTION_KEY);
+            props.remove(JdbcConnection.AUTOCOMMIT_SIZE_KEY);
+            props.remove(JdbcConnection.FLUSH_BEFORE_QUERY);
             //according to JDBC spec
             if (params.getUser() != null) {
                 props.put("user", params.getUser());

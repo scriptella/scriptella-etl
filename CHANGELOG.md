@@ -2,7 +2,15 @@
 
 ## Unreleased
 
+### Added
+
+* [DuckDB via generic JDBC](docs/duckdb.md), with tested CSV-to-Parquet
+  and H2-to-DuckDB examples (#88).
+
 ### Fixed
+
+* Keep nine [Scriptella JDBC settings](docs/core-database-compatibility.md#jdbc-connection-properties)
+  out of driver connection properties so strict drivers accept batching and other settings (#88).
 
 * Fixed CSV reader resource leaks during script execution and query compilation.
 

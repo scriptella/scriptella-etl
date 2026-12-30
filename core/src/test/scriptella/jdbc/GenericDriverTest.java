@@ -23,12 +23,62 @@ import java.io.IOException;
 import java.sql.SQLException;
 import java.sql.SQLTransientConnectionException;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Properties;
 
 /**
- * Tests actionable and credential-safe JDBC driver diagnostics.
+ * Tests generic JDBC configuration and credential-safe diagnostics.
  */
 public class GenericDriverTest extends AbstractTestCase {
+
+    public void testOnlyScriptellaSettingsRemovedFromJdbcCopy() {
+        Map<String, String> settings = new HashMap<>();
+        settings.put("statement.custom", "preserved");
+        settings.put("statement.batchsize", "case-sensitive");
+        settings.put("autocommit", "false");
+        settings.put("transaction.isolation", "SERIALIZABLE");
+        settings.put("threads", "2");
+        Properties expected = new Properties();
+        expected.putAll(settings);
+        expected.put("user", "alice");
+        expected.put("password", "secret");
+        for (String key : new String[]{"statement.batchSize", "statement.cache", "statement.fetchSize",
+                "statement.separator", "statement.separator.singleline", "keepformat", "substitution",
+                "autocommit.size", "flushBeforeQuery"}) {
+            settings.put(key, "1");
+        }
+        Map<String, String> original = Map.copyOf(settings);
+        ConnectionParameters params = new MockConnectionParameters(settings, "jdbc:example:test") {
+            @Override
+            public String getUser() {
+                return "alice";
+            }
+
+            @Override
+            public String getPassword() {
+                return "secret";
+            }
+        };
+        new GenericDriver() {
+            @Override
+            protected JdbcConnection connect(ConnectionParameters parameters, Properties props) {
+                assertEquals(expected, props);
+                assertEquals(original, parameters.getProperties());
+                return null;
+            }
+        }.connect(params);
+    }
+
+    public void testBatchSettingReachesScriptella() {
+        JdbcConnection connection = new GenericDriver().connect(new MockConnectionParameters(
+                Map.of("statement.batchSize", "17"), "jdbc:h2:mem:"));
+        try {
+            assertEquals(17, connection.statementBatchSize);
+        } finally {
+            connection.close();
+        }
+    }
 
     public void testSingleMissingDriver() {
         JdbcException exception = expectLoadFailure("missing.jdbc.Driver");

@@ -130,4 +130,30 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
+    <profiles>
+        <profile>
+            <id>duckdb</id>
+            <properties>
+                <duckdb.jdbc.version>1.5.6.0</duckdb.jdbc.version>
+            </properties>
+            <dependencies>
+                <dependency>
+                    <groupId>org.duckdb</groupId>
+                    <artifactId>duckdb_jdbc</artifactId>
+                    <version>${duckdb.jdbc.version}</version>
+                    <scope>test</scope>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <plugin>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <test>**/*Test,**/DuckDBIT</test>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

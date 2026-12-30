@@ -52,6 +52,7 @@ public class JdbcConnection extends AbstractConnection implements NativeConnecti
     public static final String STATEMENT_SEPARATOR_SINGLELINE_KEY = "statement.separator.singleline";
     public static final String STATEMENT_BATCH_SIZE = "statement.batchSize";
     public static final String STATEMENT_FETCH_SIZE = "statement.fetchSize";
+    public static final String SUBSTITUTION_KEY = "substitution";
     public static final String KEEPFORMAT_KEY = "keepformat";
     public static final String AUTOCOMMIT_KEY = "autocommit";
     public static final String AUTOCOMMIT_SIZE_KEY = "autocommit.size";
@@ -123,7 +124,7 @@ public class JdbcConnection extends AbstractConnection implements NativeConnecti
         if (!StringUtils.isAsciiWhitespacesOnly(parameters.getUrl())) {
             statusMsg.append(JdbcUtils.getUrlDescription(parameters.getUrl())).append(": ");
         }
-        substitution = parameters.getBooleanProperty("substitution", true);
+        substitution = parameters.getBooleanProperty(SUBSTITUTION_KEY, true);
         statementCacheSize = parameters.getIntegerProperty(STATEMENT_CACHE_KEY, 64);
         if (statementCacheSize > 0) {
             statusMsg.append("Statement cache is enabled (cache size ").append(statementCacheSize).append("). ");
