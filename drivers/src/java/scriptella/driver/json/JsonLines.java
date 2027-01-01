@@ -31,7 +31,8 @@ final class JsonLines {
     private JsonLines() {
     }
 
-    static void execute(Reader source, ParametersCallback parameters, QueryCallback callback, URL url) throws IOException {
+    static void execute(Reader source, JsonPath path, ParametersCallback parameters,
+                        QueryCallback callback, URL url) throws IOException {
         BufferedReader input = new BufferedReader(source);
         long line = 1;
         while (true) {
@@ -62,7 +63,7 @@ final class JsonLines {
                     return;
                 }
                 try (JsonParser parser = JsonConnection.FACTORY.createParser(text.toString())) {
-                    record = new JsonQuery(parser, JsonPath.parse(""), parameters, callback).readRecord();
+                    record = new JsonQuery(parser, path, parameters, callback).readRecord();
                 }
             } catch (IOException e) {
                 throw new JsonProviderException("Cannot read JSON Lines at line " + line + ", record " + line, JdbcUtils.sanitize(e, url));

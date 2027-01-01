@@ -46,6 +46,29 @@ public class IOUtilsTest extends AbstractTestCase {
         assertTrue(Arrays.equals(expected, IOUtils.toByteArray(new ByteArrayInputStream(expected))));
     }
 
+    public void testMultiBufferReadClosesStream() throws IOException {
+        byte[] expected = new byte[8193];
+        for (int i = 0; i < expected.length; i++) {
+            expected[i] = (byte) (i * 31 + 1);
+        }
+        int[] closes = {0};
+        ByteArrayInputStream input = new ByteArrayInputStream(expected) {
+            @Override
+            public void close() {
+                closes[0]++;
+            }
+        };
+        assertTrue(Arrays.equals(expected, IOUtils.toByteArray(input, Long.MAX_VALUE)));
+        assertEquals(1, closes[0]);
+        input.reset();
+        try {
+            IOUtils.toByteArray(input, expected.length - 1);
+            fail("Expected length limit failure");
+        } catch (IOException expectedFailure) {
+            assertEquals(2, closes[0]);
+        }
+    }
+
     public void testToCharArray() throws IOException {
         String expected = "test1234\u0000";
         assertEquals(expected, IOUtils.toString(new StringReader(expected)));

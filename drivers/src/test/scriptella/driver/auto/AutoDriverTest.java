@@ -22,6 +22,11 @@ import scriptella.spi.Connection;
 import scriptella.spi.ConnectionParameters;
 import scriptella.spi.MockConnectionParameters;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+
 /**
  * Tests for {@link scriptella.driver.auto.Driver}.
  *
@@ -30,6 +35,42 @@ import scriptella.spi.MockConnectionParameters;
  */
 public class AutoDriverTest extends AbstractTestCase {
     private String expectedDriver;
+
+    public void testMappingStreamClosed() throws IOException {
+        int[] closes = {0};
+        InputStream input = new ByteArrayInputStream("prefix=driver".getBytes(StandardCharsets.ISO_8859_1)) {
+            @Override
+            public void close() {
+                closes[0]++;
+            }
+        };
+        assertEquals("driver", Driver.loadMappings(input).getProperty("prefix"));
+        assertEquals(1, closes[0]);
+    }
+
+    public void testMappingReadFailureSurvivesCloseFailure() {
+        IOException failure = new IOException("read");
+        int[] closes = {0};
+        InputStream input = new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw failure;
+            }
+
+            @Override
+            public void close() throws IOException {
+                closes[0]++;
+                throw new IOException("close");
+            }
+        };
+        try {
+            Driver.loadMappings(input);
+            fail("Expected read failure");
+        } catch (IOException e) {
+            assertSame(failure, e);
+        }
+        assertEquals(1, closes[0]);
+    }
 
     public void test() {
         Driver d = new Driver() {

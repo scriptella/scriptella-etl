@@ -17,7 +17,6 @@ package scriptella.core;
 
 import scriptella.util.IOUtils;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
@@ -94,17 +93,10 @@ class DriverClassLoader extends URLClassLoader {
         if (is == null) {
             return null;
         }
-        ByteArrayOutputStream baos = new ByteArrayOutputStream(1024);
-        byte[] b = new byte[1024];
         try {
-            for (int c; (c = is.read(b)) >= 0;) {
-                baos.write(b, 0, c);
-            }
-            return baos.toByteArray();
+            return IOUtils.toByteArray(is, Long.MAX_VALUE);
         } catch (IOException e) {
             throw new IllegalStateException(e);
-        } finally {
-            IOUtils.closeSilently(is);
         }
     }
 

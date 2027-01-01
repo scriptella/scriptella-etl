@@ -122,7 +122,7 @@ public class JsonConnection extends AbstractConnection {
                     }
                 }
             }) {
-                JsonLines.execute(input, parameters, callback, url);
+                JsonLines.execute(input, path, parameters, callback, url);
             } catch (IOException e) {
                 throw new JsonProviderException("Cannot read JSON Lines input " + JdbcUtils.getUrlDescription(url),
                         JdbcUtils.sanitize(e, url));

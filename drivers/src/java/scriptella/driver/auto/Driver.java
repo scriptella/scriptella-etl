@@ -22,9 +22,11 @@ import scriptella.spi.AbstractScriptellaDriver;
 import scriptella.spi.Connection;
 import scriptella.spi.ConnectionParameters;
 import scriptella.util.CollectionUtils;
+import scriptella.util.IOUtils;
 import scriptella.util.StringUtils;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URL;
 import java.util.Collections;
 import java.util.HashMap;
@@ -54,12 +56,20 @@ public class Driver extends AbstractScriptellaDriver {
 
             LOG.fine("Loading autodiscovery properties from " + resources);
             for (URL resource : resources) {
-                Properties p = new Properties();
-                p.load(resource.openStream());
-                MAPPINGS.putAll(CollectionUtils.asMap(p));
+                MAPPINGS.putAll(CollectionUtils.asMap(loadMappings(resource.openStream())));
             }
         } catch (IOException e) {
             throw new IllegalStateException("Unable to initialize autodiscovery mappings", e);
+        }
+    }
+
+    static Properties loadMappings(InputStream input) throws IOException {
+        try {
+            Properties properties = new Properties();
+            properties.load(input);
+            return properties;
+        } finally {
+            IOUtils.closeSilently(input);
         }
     }
 
